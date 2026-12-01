@@ -3,14 +3,19 @@
 An open-source company brain you run yourself: it reads your team's chat, email, tickets and docs, answers with
 citations, remembers what the team approves, and joins Slack.
 
-![asking orgbrain about a canary rollout: it searches, answers with a citation, and opens the slack thread it came from](docs/media/chat.gif)
+![orgbrain landing page: a pixel brain in a meadow, next to approved notes and where they came from](docs/media/landing.png)
 
 <p>
-  <img src="docs/media/memory.png" width="49%" alt="the memory page with a proposed note waiting for an admin">
-  <img src="docs/media/sources.png" width="49%" alt="the sources page with document counts for each app">
+  <img src="docs/media/chat.png" width="49%" alt="a cited answer about rolling back perf-canary, with the runbook as a source">
+  <img src="docs/media/document.png" width="49%" alt="clicking a citation opens the runbook next to the answer">
 </p>
 
-The GIF is sped up; a real answer takes about a minute on a laptop GPU.
+A real answer takes about a minute on a laptop GPU.
+
+<p>
+  <img src="docs/media/memory.png" width="49%" alt="the memory page with approved notes and who approved each one">
+  <img src="docs/media/sources.png" width="49%" alt="the sources page with a critter per app and document counts">
+</p>
 
 ## Quickstart
 
