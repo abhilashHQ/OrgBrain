@@ -3,6 +3,7 @@ import { GeistMono } from "geist/font/mono"
 import { GeistSans } from "geist/font/sans"
 
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { generalSans, pixelify } from "@/lib/fonts"
 import "./globals.css"
 
 export const metadata: Metadata = {
@@ -20,7 +21,7 @@ addEventListener("mousemove",wake,{passive:true});addEventListener("mousedown",w
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable} h-full antialiased`} suppressHydrationWarning>
+    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable} ${generalSans.variable} ${pixelify.variable} h-full antialiased`} suppressHydrationWarning>
       <body className="flex min-h-full flex-col">
         <script dangerouslySetInnerHTML={{ __html: INIT_SCRIPT }} />
         <TooltipProvider>{children}</TooltipProvider>

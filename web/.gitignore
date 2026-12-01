@@ -47,3 +47,6 @@ next-env.d.ts
 # app-smoke.mjs output
 /e2e/screenshots/
 /e2e/video/
+
+# General Sans, fetched by scripts/fetch-fonts.mjs (its license forbids committing it)
+/lib/fonts/

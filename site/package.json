@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node ../web/scripts/fetch-fonts.mjs",
+    "prebuild": "node ../web/scripts/fetch-fonts.mjs",
     "dev": "next dev --port 3100",
     "build": "next build",
     "lint": "eslint",
