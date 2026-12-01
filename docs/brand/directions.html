@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>orgbrain brand directions</title>
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Pixelify+Sans:wght@500;700&family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&family=Manrope:wght@400;600&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&display=swap">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: "General Sans", sans-serif; background: #ECEBE8; color: #131316; padding: 40px; }
+  .intro { max-width: 1200px; margin: 0 auto 32px; }
+  .intro h1 { font-size: 40px; font-weight: 500; letter-spacing: -0.03em; }
+  .intro p { color: #55555F; margin-top: 6px; }
+  .dir { max-width: 1200px; margin: 0 auto 48px; border-radius: 28px; overflow: hidden; box-shadow: 0 18px 40px -16px rgba(0,0,0,.25); }
+  .label { font-family: "Geist Mono", monospace; font-size: 12px; text-transform: lowercase; letter-spacing: .02em; }
+  .meta { display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 28px; padding: 32px 40px 40px; }
+  .meta h3 { font-size: 13px; font-family: "Geist Mono", monospace; font-weight: 400; margin-bottom: 10px; opacity: .6; }
+  .sw { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sw div { width: 74px; }
+  .sw i { display: block; height: 44px; border-radius: 12px; border: 1px solid rgba(0,0,0,.08); }
+  .sw span { font-family: "Geist Mono", monospace; font-size: 10.5px; display: block; margin-top: 4px; line-height: 1.3; }
+  ul { padding-left: 18px; font-size: 14.5px; line-height: 1.7; }
+  .why { font-size: 15px; line-height: 1.7; }
+  svg.px { shape-rendering: crispEdges; }
+  .cast { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-end; }
+  .cast figure { text-align: center; }
+  .cast figcaption { font-family: "Geist Mono", monospace; font-size: 11px; margin-top: 6px; }
+
+  /* A: brain town */
+  .a { background: #fff; }
+  .a .hero { position: relative; height: 560px; overflow: hidden; }
+  .a .scene { position: absolute; inset: 0; }
+  .a .copy { position: relative; text-align: center; padding-top: 70px; }
+  .a .copy h2 { font-size: 92px; font-weight: 450; letter-spacing: -0.055em; line-height: 1; }
+  .a .copy h2 svg { vertical-align: -10px; margin: 0 6px; }
+  .a .copy p { font-size: 18px; line-height: 1.7; color: #44444D; max-width: 560px; margin: 18px auto 0; }
+  .a .btns { margin-top: 26px; display: flex; gap: 10px; justify-content: center; }
+  .pill { border-radius: 999px; padding: 12px 22px; font-size: 15px; font-weight: 500; border: 0; }
+  .a .card { position: absolute; left: 50%; transform: translateX(-50%); bottom: -24px; width: 760px; background: #fff; border-radius: 28px 28px 0 0; padding: 22px 26px; box-shadow: 0 18px 40px -16px rgba(0,0,0,.25); }
+  .note { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid #EFEFEC; }
+  .note b { font-weight: 500; font-size: 15px; }
+  .note .src { font-family: "Geist Mono", monospace; font-size: 11.5px; color: #77777F; display: block; margin-top: 2px; }
+  .tag { font-family: "Geist Mono", monospace; font-size: 11px; background: #FFF3C4; padding: 1px 6px; border-radius: 6px; margin-left: 6px; }
+
+  /* B: graphite archive */
+  .b { background: #FBF9F4; color: #2B2A26; }
+  .b .hero { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; padding: 64px 56px 40px; align-items: center; }
+  .b .eyebrow { font-family: Manrope; font-weight: 600; font-size: 11.5px; letter-spacing: .16em; text-transform: uppercase; color: #75736B; }
+  .b h2 { font-family: Newsreader; font-weight: 400; font-size: 84px; line-height: 1; letter-spacing: -0.02em; margin-top: 14px; }
+  .b h2 em { color: #5F5E56; }
+  .b p.sub { font-family: Manrope; font-size: 16px; line-height: 1.7; color: #5F5E56; margin-top: 18px; max-width: 470px; }
+  .b .btns { margin-top: 24px; display: flex; gap: 10px; }
+  .b .meta, .b ul, .b .why { font-family: Manrope; }
+  .b .clip { background: #fff; border: 1px solid #E3E2DE; border-radius: 16px; padding: 16px 18px; margin-top: 12px; font-family: Manrope; font-size: 14.5px; }
+  .b .clip small { display: block; font-family: "Geist Mono", monospace; font-size: 11px; color: #75736B; margin-top: 4px; }
+  .dot { color: #E0412F; }
+
+  /* C: press room */
+  .c { background: #F5F0E6; color: #1D3557; }
+  .c .hero { padding: 56px; position: relative; overflow: hidden; }
+  .c .mast { display: flex; justify-content: space-between; border-top: 3px solid #1D3557; border-bottom: 1px solid #1D3557; padding: 8px 0; font-family: "Geist Mono", monospace; font-size: 12px; }
+  .c h2 { font-family: "Bricolage Grotesque"; font-weight: 700; font-size: 100px; line-height: .92; letter-spacing: -0.04em; margin-top: 28px; max-width: 760px; }
+  .c h2 span { color: #E63946; }
+  .c p.sub { font-family: Newsreader; font-size: 21px; line-height: 1.5; max-width: 560px; margin-top: 18px; color: #2E4A6B; }
+  .c .btns { margin-top: 24px; display: flex; gap: 10px; }
+  .c .stamp { position: absolute; right: 56px; top: 110px; z-index: 0; }
+  .c h2, .c p.sub { position: relative; z-index: 1; }
+  @media (max-width: 1150px) { .c .stamp { position: static; display: block; margin: 20px 0 0 auto; width: 180px; } }
+  .halftone { background-image: radial-gradient(#E63946 1.6px, transparent 1.8px); background-size: 7px 7px; }
+  .halftone-b { background-image: radial-gradient(#457B9D 1.6px, transparent 1.8px); background-size: 7px 7px; }
+  .c .cutting { margin-top: 30px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .c .cutting div { background: #FFFCF6; border: 1px solid #D8D0C1; padding: 14px; font-family: Newsreader; font-size: 16px; transform: rotate(-.6deg); }
+  .c .cutting div:nth-child(2) { transform: rotate(.8deg); }
+  .c .cutting small { display: block; font-family: "Geist Mono", monospace; font-size: 11px; color: #586271; margin-top: 6px; }
+</style>
+</head>
+<body>
+
+<div class="intro">
+  <h1>orgbrain, three brand directions</h1>
+  <p>Each one is a full system: palette with roles, type, illustration medium, mascot, hero, and the product patterns it leans on. Pick one, or take parts from each.</p>
+</div>
+
+<!-- A -->
+<section class="dir a">
+  <div class="hero">
+    <svg class="scene px" id="sceneA" viewBox="0 0 1200 560" preserveAspectRatio="xMidYMax slice"></svg>
+    <div class="copy">
+      <div class="label" style="color:#55555F">open source, self-hosted, yours</div>
+      <h2 style="margin-top:14px">meet <span id="brainInline"></span> orgbrain</h2>
+      <p>a brain for your company. it reads your slack, mail, tickets and docs, answers with sources, and remembers what the team approves.</p>
+      <div class="btns"><button class="pill" style="background:#131316;color:#fff">run the demo</button><button class="pill" style="background:#F5F5F3">star on github</button></div>
+    </div>
+    <div class="card">
+      <div class="label" style="color:#77777F;margin-bottom:4px">what orgbrain knows, 3 notes waiting for you</div>
+      <div class="note"><span id="n1"></span><div><b>perf-canary alerts go to #sre-pager.</b><span class="tag">new</span><span class="src">from monica in slack, approved just now</span></div></div>
+      <div class="note"><span id="n2"></span><div><b>noah patel owns the v2.9 rollout.</b><span class="src">from the rollout checklist in drive, last tuesday</span></div></div>
+    </div>
+  </div>
+  <div class="meta">
+    <div>
+      <h3>palette: ink chrome, color lives in the cast</h3>
+      <div class="sw">
+        <div><i style="background:#131316"></i><span>ink<br>#131316</span></div>
+        <div><i style="background:#F5F5F3"></i><span>surface<br>#F5F5F3</span></div>
+        <div><i style="background:#FF6B57"></i><span>orgbrain<br>#FF6B57</span></div>
+        <div><i style="background:#286EF9"></i><span>chat<br>#286EF9</span></div>
+        <div><i style="background:#FB9A1A"></i><span>mail<br>#FB9A1A</span></div>
+        <div><i style="background:#10A760"></i><span>tickets<br>#10A760</span></div>
+        <div><i style="background:#894EF0"></i><span>meetings<br>#894EF0</span></div>
+        <div><i style="background:#E5B315"></i><span>docs<br>#E5B315</span></div>
+        <div><i style="background:#8FD3FF"></i><span>sky<br>#8FD3FF</span></div>
+        <div><i style="background:#B8E06A"></i><span>meadow<br>#B8E06A</span></div>
+      </div>
+      <h3 style="margin-top:20px">the cast: one critter per source, coral brain is the brand</h3>
+      <div class="cast" id="castA"></div>
+    </div>
+    <div>
+      <h3>type</h3>
+      <ul><li>General Sans 450, 92 to 106px, tracking -0.055em</li><li>body General Sans 17.5/1.8</li><li>Geist Mono for sources, times, ids</li><li>Pixelify Sans only for pixel lockups</li></ul>
+      <h3 style="margin-top:18px">signature patterns</h3>
+      <ul><li>memory notes with provenance lines, each with its source critter</li><li>answer citations as critter chips: you see at a glance it came from slack vs a ticket</li><li>approval as A/B choice cards in chat and Slack</li><li>pixel scene bands per page: library, sea, meadow</li></ul>
+    </div>
+    <div>
+      <h3>hero archetype</h3>
+      <p class="why">dusk style: giant lowercase headline with the mascot inline, pixel landscape behind, white product card overlapping the scene.</p>
+      <h3 style="margin-top:18px">why it fits</h3>
+      <p class="why">the critters map to something real (sources), so the color has a job in the product UI as well as on the landing page. Closest to what you liked. Risk: it sits close to dusk, so the brain mascot and the library-town scenes have to carry its own identity.</p>
+    </div>
+  </div>
+</section>
+
+<!-- B -->
+<section class="dir b">
+  <div class="hero">
+    <div>
+      <div class="eyebrow">the company brain you run yourself</div>
+      <h2>everything your team knows, <em>with its source.</em></h2>
+      <p class="sub">orgbrain reads your slack, mail, tickets and docs, answers in plain words with every claim linked, and keeps notes the team signs off on.</p>
+      <div class="btns"><button class="pill" style="background:#2B2A26;color:#fff;font-family:Manrope">run the demo</button><button class="pill" style="background:#F4F2EA;font-family:Manrope">read the docs</button></div>
+    </div>
+    <div>
+      <svg id="owl" viewBox="0 0 320 300" width="100%"></svg>
+      <div class="clip">noah patel owns the v2.9 rollout.<small>from the rollout checklist in drive, last tuesday</small></div>
+    </div>
+  </div>
+  <div class="meta">
+    <div>
+      <h3>palette: graphite on paper, one red dot</h3>
+      <div class="sw">
+        <div><i style="background:#FBF9F4"></i><span>paper<br>#FBF9F4</span></div>
+        <div><i style="background:#F4F2EA"></i><span>paper 2<br>#F4F2EA</span></div>
+        <div><i style="background:#2B2A26"></i><span>graphite<br>#2B2A26</span></div>
+        <div><i style="background:#75736B"></i><span>pencil<br>#75736B</span></div>
+        <div><i style="background:#C9C6BC"></i><span>hatching<br>#C9C6BC</span></div>
+        <div><i style="background:#E0412F"></i><span>red dot<br>#E0412F</span></div>
+        <div><i style="background:#D0D9C5"></i><span>sage note<br>#D0D9C5</span></div>
+        <div><i style="background:#F8E9A9"></i><span>highlight<br>#F8E9A9</span></div>
+      </div>
+      <h3 style="margin-top:20px">mascot: the archivist, a pencil-drawn brain with reading glasses</h3>
+    </div>
+    <div>
+      <h3>type</h3>
+      <ul><li>Newsreader 400, 84px, italic second clause</li><li>Manrope 16/27 body</li><li>Geist Mono for sources</li></ul>
+      <h3 style="margin-top:18px">signature patterns</h3>
+      <ul><li>answers read like a short memo, citations as footnote numbers</li><li>memory as index cards with a pencil source line</li><li>hand-drawn spot illustrations per idea: search, archives, permissions</li><li>highlighter yellow on the exact quoted span</li></ul>
+    </div>
+    <div>
+      <h3>hero archetype</h3>
+      <p class="why">editorial serif on paper (supahero A8), with a hatched illustration and a real memory card beside it.</p>
+      <h3 style="margin-top:18px">why it fits</h3>
+      <p class="why">palletism's Graphite Sketch is the pack built for search, archives and research. It reads serious and trustworthy, which suits company data. Risk: it's the calmest of the three, so with weak illustrations it slides back toward "plain".</p>
+    </div>
+  </div>
+</section>
+
+<!-- C -->
+<section class="dir c">
+  <div class="hero">
+    <div class="mast"><span>the orgbrain daily</span><span>vol. 1, open source edition</span><span>redwood inference</span></div>
+    <h2>all the news your company <span>already wrote.</span></h2>
+    <p class="sub">orgbrain reads slack, mail, tickets and docs, and answers like a good reporter: short, sourced, and honest about what it can't find.</p>
+    <div class="btns"><button class="pill" style="background:#B62435;color:#fff">run the demo</button><button class="pill" style="background:#FFFCF6;border:1px solid #D8D0C1;color:#1D3557">star on github</button></div>
+    <svg class="stamp" id="press" viewBox="0 0 260 260" width="260"></svg>
+    <div class="cutting">
+      <div>perf-canary alerts go to #sre-pager.<small>slack, #eng-runtime, approved</small></div>
+      <div>noah patel owns the v2.9 rollout.<small>drive, rollout checklist</small></div>
+      <div>rollback is a one-line flag flip.<small>confluence, runbook</small></div>
+    </div>
+  </div>
+  <div class="meta">
+    <div>
+      <h3>palette: two inks on newsprint</h3>
+      <div class="sw">
+        <div><i style="background:#F5F0E6"></i><span>newsprint<br>#F5F0E6</span></div>
+        <div><i style="background:#FFFCF6"></i><span>card<br>#FFFCF6</span></div>
+        <div><i style="background:#1D3557"></i><span>press blue<br>#1D3557</span></div>
+        <div><i style="background:#E63946"></i><span>press red<br>#E63946</span></div>
+        <div><i style="background:#B62435"></i><span>button red<br>#B62435</span></div>
+        <div><i style="background:#457B9D"></i><span>steel<br>#457B9D</span></div>
+        <div><i style="background:#D8D0C1"></i><span>rule<br>#D8D0C1</span></div>
+      </div>
+      <h3 style="margin-top:20px">mascot: the printed brain, halftone, wearing a press badge</h3>
+    </div>
+    <div>
+      <h3>type</h3>
+      <ul><li>Bricolage Grotesque 700, 100px, tight</li><li>Newsreader for answers and body</li><li>Geist Mono for datelines and sources</li></ul>
+      <h3 style="margin-top:18px">signature patterns</h3>
+      <ul><li>answers as a cutting with a dateline source</li><li>memory page as the front page: approved notes are headlines</li><li>halftone dot texture on images and empty states</li><li>red underline marks a cited span</li></ul>
+    </div>
+    <div>
+      <h3>hero archetype</h3>
+      <p class="why">type-led editorial (supahero A5/A8 hybrid): masthead, huge two-ink headline, clippings as product proof.</p>
+      <h3 style="margin-top:18px">why it fits</h3>
+      <p class="why">"it reports what your company already wrote" is a strong, ownable metaphor, and nobody in the AI search space looks like a newspaper. Risk: the strong concept has to hold across the app UI, not just the landing page.</p>
+    </div>
+  </div>
+</section>
+
+<script>
+const sprites = {
+  brain: ["...oooooo...","..oOooOooo..",".ooooOoooOo.","oOoooooOoooo","ooooooooooOo","ooeeooooeeoo","ooeeooooeeoo","oooooooooooo",".oooommoooo.","..oo....oo.."],
+  chat:  ["..bbbbbbbb..",".bbbbbbbbbb.","bbbbbbbbbbbb","bbeebbbbeebb","bbeebbbbeebb","bbbbbbbbbbbb",".bbbbbbbbbb.","..bbb.......","..bb........"],
+  mail:  ["mmmmmmmmmmmm","mMmmmmmmmmMm","mmMmmmmmmMmm","mmmMmeemMmmm","mmmmMeeMmmmm","mmmmmmmmmmmm","mmmmmmmmmmmm"],
+  ticket:["gggggggggggg","gggggggggggg",".gggeegeeggg",".gggeegeeggg","gggggggggggg","gggggggggggg","..g..g..g..g"],
+  meet:  ["....pppp....","...pppppp...","...peppep...","...pppppp...","...pppppp...","....pppp....",".....pp.....","...pppppp..."],
+  docs:  ["yyyyyyyy....","yyyyyyyyy...","yyeyyyeyyy..","yyeyyyeyyyy.","yyyyyyyyyyyy","yWWWWWWWWyyy","yyyyyyyyyyyy","yWWWWWWyyyyy","yyyyyyyyyyyy"],
+};
+const pal = { o:"#FF6B57", O:"#FFB3A6", e:"#131316", m:"#FB9A1A", M:"#C96F00", b:"#286EF9", g:"#10A760", p:"#894EF0", y:"#E5B315", W:"#FFF4C7" };
+pal.m = "#FB9A1A";
+function sprite(name, cell, colorOverride) {
+  const rows = sprites[name], w = rows[0].length, h = rows.length;
+  let r = "";
+  rows.forEach((row, y) => [...row].forEach((c, x) => {
+    if (c === ".") return;
+    let fill = pal[c];
+    if (name === "brain" && c === "m") fill = "#131316";
+    r += `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${fill}"/>`;
+  }));
+  return `<svg class="px" viewBox="0 0 ${w} ${h}" width="${w*cell}" height="${h*cell}">${r}</svg>`;
+}
+document.getElementById("brainInline").innerHTML = sprite("brain", 7);
+document.getElementById("n1").innerHTML = sprite("chat", 2.4);
+document.getElementById("n2").innerHTML = sprite("docs", 2.4);
+const cast = [["brain","orgbrain"],["chat","slack"],["mail","mail"],["ticket","tickets"],["meet","meetings"],["docs","docs"]];
+document.getElementById("castA").innerHTML = cast.map(([s,n]) => `<figure>${sprite(s, 4.5)}<figcaption>${n}</figcaption></figure>`).join("");
+
+// pixel scene: sky, clouds, hills, a library of stacked books
+(function () {
+  const s = document.getElementById("sceneA"); let r = "";
+  const C = 16, W = 1200 / C, H = 560 / C;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const sky = y < 18 ? (y < 6 ? "#BFE6FF" : y < 12 ? "#A6DCFF" : "#8FD3FF") : null;
+    const hill = Math.sin(x / 7) * 2 + Math.sin(x / 3.1) * 1 + 24;
+    let f = sky;
+    if (y >= 18) f = "#8FD3FF";
+    if (y > hill) f = (x + y) % 9 === 0 ? "#D8F28F" : "#B8E06A";
+    if (y > hill + 5) f = (x * 3 + y) % 11 === 0 ? "#9ACB4E" : "#A8D45A";
+    r += `<rect x="${x*C}" y="${y*C}" width="${C+.5}" height="${C+.5}" fill="${f}"/>`;
+  }
+  const cloud = (cx, cy) => { const pts = [[0,1],[1,0],[2,0],[3,0],[4,1],[5,1],[1,1],[2,1],[3,1],[0,2],[1,2],[2,2],[3,2],[4,2],[5,2],[6,2]];
+    pts.forEach(([x,y]) => r += `<rect x="${(cx+x)*C}" y="${(cy+y)*C}" width="${C}" height="${C}" fill="${y===2?'#FFD9E4':'#fff'}"/>`); };
+  cloud(6, 4); cloud(58, 7); cloud(34, 2);
+  const books = ["#FF6B57","#286EF9","#E5B315","#10A760","#894EF0","#FB9A1A"];
+  for (let i = 0; i < 9; i++) { const bx = 4 + i, by = 26 - (i % 3); for (let k = 0; k < 4; k++) r += `<rect x="${bx*C}" y="${(by-k)*C}" width="${C}" height="${C}" fill="${books[(i+k)%6]}"/>`; }
+  for (let i = 0; i < 8; i++) { const bx = 62 + i, by = 25 - (i % 2); for (let k = 0; k < 5; k++) r += `<rect x="${bx*C}" y="${(by-k)*C}" width="${C}" height="${C}" fill="${books[(i+k+2)%6]}"/>`; }
+  s.innerHTML = r + `<rect width="1200" height="560" fill="#fff" opacity=".0"/>`;
+  s.insertAdjacentHTML("beforeend", `<foreignObject x="0" y="0" width="1200" height="290"><div xmlns="http://www.w3.org/1999/xhtml" style="width:1200px;height:290px;background:linear-gradient(#fff 55%, rgba(255,255,255,0))"></div></foreignObject>`);
+})();
+
+// graphite archivist: hatched brain with glasses
+(function () {
+  const s = document.getElementById("owl");
+  let hatch = "";
+  for (let i = -300; i < 320; i += 7) hatch += `<line x1="${i}" y1="0" x2="${i+300}" y2="300" stroke="#9A978D" stroke-width=".8"/>`;
+  s.innerHTML = `
+  <defs><clipPath id="br"><path d="M70 150c-30-10-30-60 5-70 0-35 45-50 70-30 20-25 70-20 80 10 35-5 55 35 35 60 25 20 5 70-30 60-10 30-70 35-85 5-30 15-75 5-75-35z"/></clipPath></defs>
+  <g clip-path="url(#br)">${hatch}</g>
+  <path d="M70 150c-30-10-30-60 5-70 0-35 45-50 70-30 20-25 70-20 80 10 35-5 55 35 35 60 25 20 5 70-30 60-10 30-70 35-85 5-30 15-75 5-75-35z" fill="none" stroke="#2B2A26" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M110 70c10 20-5 35 10 50M170 60c-15 25 10 40-5 60M90 120c20 0 25 15 45 10M190 135c-20-5-30 10-50 5" fill="none" stroke="#2B2A26" stroke-width="1.6"/>
+  <circle cx="125" cy="160" r="22" fill="#FBF9F4" stroke="#2B2A26" stroke-width="2.4"/><circle cx="185" cy="160" r="22" fill="#FBF9F4" stroke="#2B2A26" stroke-width="2.4"/>
+  <path d="M147 160h16" stroke="#2B2A26" stroke-width="2.4"/><circle cx="128" cy="163" r="5" fill="#2B2A26"/><circle cx="182" cy="163" r="5" fill="#2B2A26"/>
+  <path d="M140 205c10 8 25 8 32 0" fill="none" stroke="#2B2A26" stroke-width="2.2" stroke-linecap="round"/>
+  <circle cx="262" cy="70" r="7" fill="#E0412F"/>
+  <path d="M60 255h200" stroke="#2B2A26" stroke-width="1.4"/><rect x="200" y="225" width="46" height="30" fill="#F8E9A9" stroke="#2B2A26" stroke-width="1.4"/>`;
+})();
+
+// halftone press brain
+(function () {
+  const s = document.getElementById("press");
+  let dots = "";
+  for (let y = 0; y < 260; y += 8) for (let x = 0; x < 260; x += 8) {
+    const dx = x - 130, dy = y - 125; const d = Math.sqrt(dx*dx/1.25 + dy*dy);
+    if (d < 92) { const rr = 3.4 - d / 40; dots += `<circle cx="${x + (y/8 % 2 ? 4 : 0)}" cy="${y}" r="${Math.max(.6, rr)}" fill="#E63946"/>`; }
+  }
+  s.innerHTML = dots + `
+  <path d="M80 120c0-40 40-60 70-40 30-10 60 20 45 50 20 25-10 60-40 50-20 20-60 15-70-10-25 0-30-35-5-50z" fill="none" stroke="#1D3557" stroke-width="3"/>
+  <path d="M120 95c5 15-5 25 5 40M160 95c-10 15 5 30-5 45" fill="none" stroke="#1D3557" stroke-width="2"/>
+  <rect x="105" y="190" width="60" height="26" rx="3" fill="#FFFCF6" stroke="#1D3557" stroke-width="2" transform="rotate(-6 135 203)"/>
+  <text x="112" y="208" font-family="Geist Mono" font-size="11" fill="#1D3557" transform="rotate(-6 135 203)">PRESS</text>
+  <circle cx="118" cy="140" r="5" fill="#1D3557"/><circle cx="158" cy="140" r="5" fill="#1D3557"/>`;
+})();
+</script>
+</body>
+</html>
