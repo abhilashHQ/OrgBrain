@@ -181,7 +181,9 @@ whole cast for review.
 
 ## Typography
 
-- General Sans for display and body, self-hosted woff2 from Fontshare. Display 92 to 106px at weight 450 with -0.055em
+- General Sans for display and body. Its license (ITF FFL) allows self-hosting but forbids redistributing the file, so
+  it is not in git: `web/scripts/fetch-fonts.mjs` downloads the variable woff2 from Fontshare before every dev and build,
+  and `web/lib/fonts.ts` loads it with `next/font/local`. Display 92 to 106px at weight 450 with -0.055em
   tracking on the landing page; section heads 56px at 500.
 - Landing body is 17.5px with line-height 1.8. App body is 15px with line-height 1.65, because the app is dense and
   shows long answers.
@@ -229,8 +231,10 @@ else separates with fills (`surface` on white) and 1px `line` borders.
 
 - **Source chip**: critter at 16px plus the source name in mono, text in the critter's ink on its wash. Used for
   citations, search results, the doc viewer header and connector rows.
-- **Memory note**: critter of the source it came from, the fact in 16px medium, a mono provenance line, `new` badge on
-  cream, `edit` pill. Pending notes show the brain avatar with an amber dot.
+- **Memory note**: the memory critter (or, on the landing page, the critter of the source it was taught in), the fact in
+  16px medium, a mono provenance line ("from monica patel in a chat, approved by monica patel 3 days ago"), a `new` badge
+  on cream, and a `forget` pill for admins. Pending notes show the brain avatar with an amber dot. There is no `edit`
+  until the API can edit a note.
 - **Avatar**: critter on a `surface` tile with a status dot top right (amber waiting, green live, gray idle). Idle
   critters close their eyes.
 - **Choice card**: the question, then stacked rows with an ink `A` / `B` key badge. Used for memory approvals in chat.
@@ -239,6 +243,7 @@ else separates with fills (`surface` on white) and 1px `line` borders.
 
 ## Do's and Don'ts
 
+- Do give people ink initials on a gray tile. Color belongs to sources, never to a person.
 - Do give every critter a job tied to a source. Don't use a critter as decoration.
 - Do use the critter's ink step for any colored text. Don't set text in a body color.
 - Do keep the chrome ink and gray. Don't add a brand-colored button, link or focus ring.

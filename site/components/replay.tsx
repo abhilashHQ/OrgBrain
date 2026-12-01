@@ -76,7 +76,7 @@ export function Replay({ question, src }: { question: string; src: string }) {
         <button
           type="button"
           onClick={() => setElapsed(0)}
-          className="ob-pill ob-meta flex w-fit items-center gap-1.5 border border-ob-line px-3 leading-7 hover:bg-ob-panel hover:text-ob-ink"
+          className="ob-pill ob-mono flex w-fit items-center gap-1.5 bg-ob-panel px-3 leading-7 text-ob-ink-2 hover:bg-ob-line hover:text-ob-ink"
         >
           <RotateCw className="size-3" aria-hidden />
           replay

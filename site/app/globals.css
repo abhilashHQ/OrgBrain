@@ -3,3 +3,13 @@
 
 @source "../../web/components";
 @source "../../web/lib";
+
+/* Character motion lives on the landing page only: a two-frame pixel bob. */
+@keyframes ob-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6%); }
+}
+.ob-bob { animation: ob-bob 1.6s steps(1, end) infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .ob-bob { animation: none; }
+}

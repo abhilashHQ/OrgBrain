@@ -52,9 +52,12 @@ for (const [name, viewport] of [["1440", { width: 1440, height: 900 }], ["390", 
   const errors = []
   page.on("pageerror", (e) => errors.push(e.message))
   await page.goto(BASE)
+  await page.waitForLoadState("networkidle")
+  await page.screenshot({ path: path.join(SHOTS, `site-${name}.png`) })
+  // The replay only plays while it's on screen, and it sits below the hero.
+  await page.getByLabel("a recorded orgbrain answer, replayed").scrollIntoViewIfNeeded()
   await page.getByRole("button", { name: "replay" }).waitFor({ timeout: 20_000 })
   check(true, `${name}: replay played to the end`)
-  await page.screenshot({ path: path.join(SHOTS, `site-${name}.png`) })
   await page.screenshot({ path: path.join(SHOTS, `site-${name}-full.png`), fullPage: true })
   await axe(page, `${name} page`)
   await page.locator("[data-role=turn] button").filter({ hasText: /^1/ }).first().click()
