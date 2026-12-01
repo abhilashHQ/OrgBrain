@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 
+import { Critter, Scene } from "@/components/cast/cast"
 import { ConnectorRow, SourceCard } from "@/components/ob/source-card"
 import { UploadDrop } from "@/components/ob/upload-drop"
 import { orgbrain, type SourcesOverview } from "@/lib/orgbrain"
@@ -47,23 +48,31 @@ export default function SourcesPage() {
 
   return (
     <div className="mx-auto w-full max-w-[920px] px-6 pt-16 pb-16">
+      <div className="relative mb-8 h-[132px] overflow-hidden rounded-[28px]" aria-hidden>
+        <Scene kind="library" width={920} height={132} cell={8} fade={false} className="absolute inset-0 h-full w-full" />
+        <div className="absolute inset-x-0 bottom-[22px] flex items-end justify-center gap-3 max-sm:hidden">
+          {corpus.map(([source]) => (
+            <Critter key={source} source={source} size={26} />
+          ))}
+        </div>
+      </div>
       <div className="flex items-start justify-between gap-6">
         <h1>sources</h1>
         {overview ? (
-          <p className="ob-meta mt-3 flex items-center gap-2" role="status">
-            <span aria-hidden className={`size-1.5 rounded-full ${overview.pending ? "bg-ob-pending" : "bg-ob-ok"}`} />
+          <p className="ob-mono mt-3 flex items-center gap-2 text-ob-muted" role="status">
+            <span aria-hidden className={`size-2 rounded-full ${overview.pending ? "bg-ob-pending" : "bg-ob-ok"}`} />
             {overview.pending ? `${overview.pending} waiting to be indexed` : "all caught up"}
           </p>
         ) : null}
       </div>
-      <p className="mt-3 text-ob-muted">everything i can read. new files are searchable a few seconds after they&apos;re indexed.</p>
+      <p className="mt-3 text-ob-ink-2">everything i can read. new files are searchable a few seconds after they&apos;re indexed.</p>
       {error ? <p className="mt-6 text-ob-muted">{error}</p> : null}
 
       <section className="mt-10" aria-labelledby="record">
-        <h2 id="record" className="text-[17px] font-semibold">
+        <h2 id="record" className="text-[20px] font-medium tracking-[-0.03em]">
           the record
         </h2>
-        <ul className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3" aria-label="sources in the index">
+        <ul className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4" aria-label="sources in the index">
           {corpus.map(([source, count]) => (
             <SourceCard key={source} source={source} count={count} />
           ))}
@@ -71,11 +80,11 @@ export default function SourcesPage() {
       </section>
 
       <section className="mt-12" aria-labelledby="folders">
-        <h2 id="folders" className="text-[17px] font-semibold">
+        <h2 id="folders" className="text-[20px] font-medium tracking-[-0.03em]">
           connected folders
         </h2>
         {overview && !overview.connectors.length ? (
-          <p className="ob-meta mt-3">no folders yet. upload a file below and i&apos;ll make one.</p>
+          <p className="ob-mono mt-3 text-ob-muted">no folders yet. upload a file below and i&apos;ll make one.</p>
         ) : (
           <ul className="ob-card mt-4 px-5">
             {overview?.connectors.map((c) => <ConnectorRow key={c.id} connector={c} onSynced={() => void load()} />)}
@@ -84,7 +93,7 @@ export default function SourcesPage() {
       </section>
 
       <section className="mt-12" aria-labelledby="upload">
-        <h2 id="upload" className="mb-4 text-[17px] font-semibold">
+        <h2 id="upload" className="mb-4 text-[20px] font-medium tracking-[-0.03em]">
           upload
         </h2>
         <UploadDrop onUploaded={() => void load()} waitIndexed={waitIndexed} />

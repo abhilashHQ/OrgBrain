@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 
 import type { OpenDoc } from "@/components/ob/answer"
 import { DocViewer } from "@/components/ob/doc-viewer"
-import { PixelLogo } from "@/components/ob/logo"
+import { Brain, Critter, Scene } from "@/components/cast/cast"
 import { Turn } from "@/components/ob/turn"
 import { ChatContainerContent, ChatContainerRoot } from "@/components/ui/chat-container"
 import { PromptInput, PromptInputTextarea } from "@/components/ui/prompt-input"
@@ -21,6 +21,26 @@ const SUGGESTIONS = [
 ]
 
 const NEW_CHAT = "orgbrain:new-chat"
+
+const LINEUP = ["slack", "gmail", "linear", "fireflies", "google_drive", "hubspot", "github"]
+
+/** The empty chat: the brain on a meadow with the sources it reads standing beside it. */
+function Meadow() {
+  return (
+    <div className="relative h-[180px] w-full overflow-hidden rounded-[28px]" aria-hidden>
+      <Scene kind="meadow" width={720} height={180} cell={10} fade={false} className="absolute inset-0 h-full w-full" />
+      <div className="absolute inset-x-0 bottom-[34px] flex items-end justify-center gap-3 sm:gap-5">
+        {LINEUP.slice(0, 3).map((s) => (
+          <Critter key={s} source={s} size={30} />
+        ))}
+        <Brain size={64} className="mx-1" />
+        {LINEUP.slice(3).map((s) => (
+          <Critter key={s} source={s} size={30} className={s === "hubspot" || s === "github" ? "max-sm:hidden" : undefined} />
+        ))}
+      </div>
+    </div>
+  )
+}
 
 /** The shell's "new chat" button: resets the chat even when the URL was only replaced, not navigated. */
 export function newChat() {
@@ -143,10 +163,10 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
       <ChatContainerRoot className="min-h-0 flex-1">
         <ChatContainerContent className="mx-auto w-full max-w-[760px] px-6 pt-16 pb-6">
           {empty ? (
-            <div className="ob-lift flex flex-col items-center pt-[12vh] text-center">
-              <PixelLogo size={48} />
-              <h1 className="mt-6">ask me anything about redwood</h1>
-              <p className="mt-3 max-w-[520px] text-ob-muted">
+            <div className="ob-lift flex flex-col items-center pt-[6vh] text-center">
+              <Meadow />
+              <h1 className="mt-8">ask me anything about redwood.</h1>
+              <p className="mt-3 max-w-[520px] text-ob-ink-2">
                 i&apos;ve read the company&apos;s chat, email, tickets, wikis, prs, crm notes and meeting transcripts. every
                 answer cites where it came from.
               </p>
@@ -157,7 +177,7 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
                     type="button"
                     disabled={!person}
                     onClick={() => void send(s)}
-                    className="ob-pill border border-ob-line px-4 text-[14px] leading-9 hover:border-ob-ink disabled:opacity-50"
+                    className="ob-pill bg-ob-panel px-4 py-2 text-[14px] leading-snug hover:bg-ob-line disabled:opacity-50"
                   >
                     {s}
                   </button>
@@ -187,12 +207,12 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
           onSubmit={submit}
           isLoading={running}
           disabled={ready && !person}
-          className="rounded-[16px] border-ob-line bg-ob-bg p-2 shadow-[0_8px_30px_rgb(0_0_0/0.06)]"
+          className="rounded-[28px] border-ob-line bg-ob-bg p-2 pl-3 shadow-[var(--ob-shadow)]"
         >
           <div className="flex items-end gap-2">
             <PromptInputTextarea
               aria-label="ask orgbrain"
-              placeholder={ready && !person ? "pick who you are first" : "ask about anything at redwood"}
+              placeholder={ready && !person ? "pick who you are first" : "ask about anything at redwood, or tell me something to remember"}
               className="text-[15px] text-ob-ink placeholder:text-ob-muted"
             />
             {running ? (

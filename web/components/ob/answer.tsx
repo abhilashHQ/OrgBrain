@@ -3,17 +3,17 @@
 import { useMemo } from "react"
 import type { Components } from "react-markdown"
 
+import { Critter, critterFor } from "@/components/cast/cast"
 import { Markdown } from "@/components/ui/markdown"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { Citation } from "@/lib/orgbrain"
 import { linkRefs, numberCitations } from "@/lib/refs"
 import { sourceName } from "@/lib/sources"
-import { cn } from "@/lib/utils"
 
 export const PROSE =
-  "min-w-0 break-words text-[15px] leading-[1.65] [&_a]:underline [&_a]:underline-offset-2 [&_h1]:mt-4 [&_h1]:mb-2 [&_h1]:text-[18px] [&_h1]:font-semibold [&_h2]:mt-4 [&_h2]:mb-2 [&_h2]:font-semibold [&_h3]:mt-3 [&_h3]:font-semibold [&_li]:my-1 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_strong]:font-semibold [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&_table]:my-3 [&_td]:border-t [&_td]:border-ob-line [&_td]:px-2 [&_td]:py-1 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left"
+  "min-w-0 break-words text-[15.5px] leading-[1.75] [&_a]:underline [&_a]:underline-offset-2 [&_h1]:mt-4 [&_h1]:mb-2 [&_h1]:text-[18px] [&_h1]:font-medium [&_h2]:mt-4 [&_h2]:mb-2 [&_h2]:font-medium [&_h3]:mt-3 [&_h3]:font-medium [&_li]:my-1 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_strong]:font-medium [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&_table]:my-3 [&_td]:border-t [&_td]:border-ob-line [&_td]:px-2 [&_td]:py-1 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left"
 
-const TIP = "ob max-w-xs rounded-xl bg-ob-ink px-3 py-1.5 text-[12.5px] leading-snug text-white"
+const TIP = "ob max-w-xs rounded-[14px] bg-ob-ink px-3 py-1.5 text-[12.5px] leading-snug text-white"
 
 export type OpenDoc = (citation: Citation, trigger: HTMLElement | null) => void
 
@@ -23,7 +23,7 @@ function Chip({ n, citation, onOpen }: { n: number; citation?: Citation; onOpen:
       <Tooltip>
         <TooltipTrigger
           render={<span />}
-          className="mx-0.5 inline-flex size-[18px] items-center justify-center rounded-full bg-ob-panel align-[2px] text-[11px] text-ob-muted tabular-nums"
+          className="ob-mono mx-0.5 inline-flex h-[20px] min-w-[20px] items-center justify-center rounded-full bg-ob-panel px-1.5 align-[1px] text-[11px] text-ob-muted tabular-nums"
           aria-label={`citation ${n}, not retrieved`}
         >
           {n}
@@ -32,15 +32,19 @@ function Chip({ n, citation, onOpen }: { n: number; citation?: Citation; onOpen:
       </Tooltip>
     )
   }
+  const c = critterFor(citation.source)
   return (
     <Tooltip>
       <TooltipTrigger
         render={<button type="button" />}
         data-cite={citation.ref}
+        data-source={citation.source}
         onClick={(e) => onOpen(citation, e.currentTarget)}
-        aria-label={`citation ${n}: ${citation.title}`}
-        className="mx-0.5 inline-flex size-[18px] cursor-pointer items-center justify-center rounded-full border border-ob-line bg-ob-bg align-[2px] text-[11px] font-semibold text-ob-ink tabular-nums transition-colors hover:border-ob-accent hover:bg-ob-accent hover:text-white"
+        aria-label={`citation ${n}: ${sourceName(citation.source)}, ${citation.title}`}
+        style={{ backgroundColor: c.wash, color: c.ink }}
+        className="ob-mono mx-0.5 inline-flex h-[20px] cursor-pointer items-center gap-1 rounded-full pr-1.5 pl-1 align-[1px] text-[11px] font-medium tabular-nums hover:outline-1 hover:outline-current"
       >
+        <Critter source={citation.source} size={13} />
         {n}
       </TooltipTrigger>
       <TooltipContent className={TIP}>
@@ -94,25 +98,33 @@ export function Answer({
       </div>
       {cited.length ? (
         <div className="flex flex-col gap-2">
-          <p className="ob-meta">sources</p>
+          <p className="ob-mono text-ob-muted">sources</p>
           <ul className="flex flex-wrap gap-2" aria-label="sources">
-            {cited.map((c) => (
-              <li key={c.ref} className="min-w-0">
-                <button
-                  type="button"
-                  onClick={(e) => onOpen(c, e.currentTarget)}
-                  className="ob-pill flex max-w-[340px] items-center gap-2 border border-ob-line px-3 py-1 text-[13px] hover:border-ob-accent"
-                >
-                  <span className="text-ob-muted tabular-nums">{numbers.get(c.ref)}</span>
-                  <span className="text-ob-muted">{sourceName(c.source)}</span>
-                  <span className={cn("truncate text-ob-ink")}>{c.title}</span>
-                </button>
-              </li>
-            ))}
+            {cited.map((c) => {
+              const who = critterFor(c.source)
+              return (
+                <li key={c.ref} className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={(e) => onOpen(c, e.currentTarget)}
+                    data-source={c.source}
+                    className="ob-pill flex max-w-[360px] items-center gap-2 bg-ob-panel py-1 pr-3.5 pl-1.5 text-[13.5px] hover:bg-ob-line"
+                  >
+                    <span className="inline-grid size-6 shrink-0 place-items-center rounded-full" style={{ backgroundColor: who.wash }}>
+                      <Critter source={c.source} size={16} />
+                    </span>
+                    <span className="ob-mono shrink-0 tabular-nums" style={{ color: who.ink }}>
+                      {numbers.get(c.ref)} {sourceName(c.source)}
+                    </span>
+                    <span className="truncate text-ob-ink">{c.title}</span>
+                  </button>
+                </li>
+              )
+            })}
           </ul>
         </div>
       ) : (
-        <p className="ob-meta">no sources found for this</p>
+        <p className="ob-mono text-ob-muted">no sources found for this</p>
       )}
     </div>
   )

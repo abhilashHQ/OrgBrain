@@ -5,6 +5,7 @@ import { useEffect, useState } from "react"
 
 import { Answer, type OpenDoc } from "@/components/ob/answer"
 import { Steps } from "@/components/ob/steps"
+import { Avatar } from "@/components/cast/cast"
 import { useIdentity } from "@/lib/identity"
 import { orgbrain, OrgbrainError, type Memory } from "@/lib/orgbrain"
 import type { TurnState } from "@/lib/turn"
@@ -45,39 +46,59 @@ function MemoryProposal({ id }: { id: number }) {
   }
 
   if (!memory) return null
+  const pending = memory.status === "pending"
   return (
-    <div className="ob-card ob-lift flex flex-col gap-2 p-4" data-role="memory-proposal">
-      <p className="ob-meta">i proposed a memory</p>
-      <p className="text-[17px] leading-snug">{memory.text}</p>
-      {memory.status !== "pending" ? (
-        <p className="ob-meta">
-          {memory.status === "approved" ? "approved" : memory.status}
+    <div className="ob-panel ob-lift flex flex-col gap-3 p-5" data-role="memory-proposal" data-status={memory.status}>
+      <div className="flex items-center gap-2.5">
+        <Avatar
+          id={memory.status === "approved" ? "memory" : "brain"}
+          status={pending ? "waiting" : undefined}
+          eyes={memory.status === "rejected" ? "closed" : undefined}
+          size={32}
+        />
+        <p className="font-medium">{pending ? "remember this for the team?" : "i proposed a memory"}</p>
+      </div>
+      <p className="text-[16px] leading-relaxed">{memory.text}</p>
+      {!pending ? (
+        <p className="ob-mono text-ob-muted">
+          {memory.status}
           {memory.decided_by_name ? ` by ${memory.decided_by_name}` : ""}
         </p>
       ) : person?.is_admin ? (
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => decide("approve")}
-            className="ob-pill bg-ob-ink px-4 text-[13.5px] leading-8 font-medium text-white hover:bg-black/80 disabled:opacity-50"
-          >
-            approve
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => decide("reject")}
-            className="ob-pill border border-ob-line px-4 text-[13.5px] leading-8 hover:bg-ob-panel disabled:opacity-50"
-          >
-            reject
-          </button>
+        <div className="grid gap-2" role="group" aria-label="decide">
+          <Choice k="A" disabled={busy} onClick={() => decide("approve")} text="approve, remember it" />
+          <Choice k="B" disabled={busy} onClick={() => decide("reject")} text="reject, leave it out" />
         </div>
       ) : (
-        <p className="ob-meta">waiting for an admin to approve</p>
+        <p className="ob-mono text-ob-pending-ink">waiting for an admin to approve</p>
       )}
       {error ? <p className="text-[13px] text-ob-error-ink">{error}</p> : null}
     </div>
+  )
+}
+
+/** One answer row in a choice card: a letter key badge and the answer, A/B style. */
+function Choice({
+  k,
+  text,
+  disabled,
+  onClick,
+}: {
+  k: string
+  text: string
+  disabled?: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="flex items-center gap-3 rounded-[14px] bg-ob-bg px-3.5 py-2.5 text-left text-[15px] hover:outline-1 hover:outline-ob-ink disabled:opacity-50"
+    >
+      <span className="ob-mono inline-grid size-[22px] shrink-0 place-items-center rounded-[7px] bg-ob-ink text-white">{k}</span>
+      {text}
+    </button>
   )
 }
 
@@ -105,7 +126,7 @@ export function Turn({
   return (
     <section className="flex flex-col gap-4" data-role="turn">
       <div className="flex justify-end">
-        <p className="ob-panel max-w-[85%] px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap" data-role="question">
+        <p className="max-w-[85%] rounded-[22px] bg-ob-panel px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap" data-role="question">
           {turn.question}
         </p>
       </div>
@@ -118,17 +139,17 @@ export function Turn({
           onOpen={onOpen}
         />
       ) : running && turn.draft ? (
-        <p className="text-[15px] leading-[1.65] text-ob-muted">{turn.draft}</p>
+        <p className="text-[15px] leading-[1.7] text-ob-muted">{turn.draft}</p>
       ) : null}
       {memoryIds.map((id) => (
         <MemoryProposal key={id} id={id} />
       ))}
       {turn.status === "done" && turn.answer && !turn.steps.length && (turn.seconds !== undefined || turn.fromCache) ? (
-        <div className="ob-meta flex items-center gap-2">
+        <div className="ob-mono flex items-center gap-2 text-ob-muted">
           {turn.seconds !== undefined ? <span>{turn.seconds < 1 ? "under a second" : `${Math.round(turn.seconds)}s`}</span> : null}
           {turn.fromCache ? (
             <>
-              <span className="ob-pill bg-ob-accent-soft px-2 text-[11.5px] leading-5 font-medium text-ob-accent-ink">from cache</span>
+              <span className="ob-pill bg-ob-panel px-2 leading-5 text-ob-ink-2">from cache</span>
               {onRerun ? (
                 <button type="button" onClick={onRerun} className="flex items-center gap-1 underline-offset-2 hover:text-ob-ink hover:underline">
                   <RotateCw className="size-3" aria-hidden />
@@ -143,7 +164,7 @@ export function Turn({
         <div className="flex items-center gap-3 text-[14px]" role={turn.status === "aborted" ? undefined : "alert"}>
           <span className={turn.status === "error" ? "text-ob-error-ink" : "text-ob-muted"}>{failure}</span>
           {onRetry && turn.status !== "aborted" ? (
-            <button type="button" onClick={onRetry} className="ob-pill border border-ob-line px-3 text-[13px] leading-7 hover:bg-ob-panel">
+            <button type="button" onClick={onRetry} className="ob-pill bg-ob-panel px-3 text-[13px] leading-7 hover:bg-ob-line">
               retry
             </button>
           ) : null}

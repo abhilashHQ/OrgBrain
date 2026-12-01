@@ -31,17 +31,15 @@ export function Nav({ badges = {}, onNavigate }: { badges?: Record<string, numbe
             onClick={onNavigate}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex h-9 items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors",
+              "flex h-9 items-center gap-2.5 rounded-[14px] px-3 text-[14px] transition-colors",
               active ? "bg-ob-panel font-medium text-ob-ink" : "text-ob-muted hover:bg-ob-panel hover:text-ob-ink",
             )}
           >
-            <Icon className={cn("size-4 shrink-0", active && "text-ob-accent")} aria-hidden />
+            <Icon className="size-4 shrink-0" aria-hidden />
             <span className="flex-1">{label}</span>
             {badge ? (
-              <span
-                className="ob-pill min-w-5 bg-ob-pending/20 px-1.5 text-center text-[11px] font-semibold leading-5 text-ob-ink"
-                aria-label={`${badge} waiting`}
-              >
+              <span className="ob-mono flex items-center gap-1.5 text-ob-pending-ink" aria-label={`${badge} waiting`}>
+                <span className="size-2 rounded-full bg-ob-pending" aria-hidden />
                 {badge}
               </span>
             ) : null}

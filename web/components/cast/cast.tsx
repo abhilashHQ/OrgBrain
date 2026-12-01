@@ -132,7 +132,6 @@ function sceneRuns(kind: SceneKind, W: number, H: number): Run[] {
     }
     shelf(3, 9)
     shelf(Math.max(14, W - 14), 10)
-    if (W > 70) shelf(Math.round(W / 2) - 4, 7)
   }
   const runs: Run[] = []
   grid.forEach((row, y) => {

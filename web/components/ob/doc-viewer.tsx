@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react"
 
 import { PROSE } from "@/components/ob/answer"
 import { Markdown } from "@/components/ui/markdown"
-import { TextShimmer } from "@/components/ui/text-shimmer"
+import { Brain, critterFor, SourceChip } from "@/components/cast/cast"
 import { orgbrain, OrgbrainError, type Citation, type Doc } from "@/lib/orgbrain"
 import { sourceName } from "@/lib/sources"
 
@@ -61,41 +61,48 @@ export function DocViewer({
   if (!citation) return null
   const current = loaded?.docId === citation.doc_id ? loaded : null
   const title = current?.doc?.title || citation.title
+  const source = current?.doc?.source ?? citation.source
+  const who = critterFor(source)
 
   return (
     <>
-      <div className="fixed inset-0 z-40 bg-black/10" onClick={onClose} aria-hidden />
+      <div className="fixed inset-0 z-40 bg-black/15" onClick={onClose} aria-hidden />
       <aside
         role="dialog"
         aria-modal="true"
         aria-labelledby="ob-doc-title"
-        className="ob-lift fixed inset-y-0 right-0 z-50 flex w-[min(560px,100vw)] flex-col border-l border-ob-line bg-ob-bg"
+        data-source={source}
+        className="ob-lift fixed inset-y-0 right-0 z-50 flex w-[min(560px,100vw)] flex-col bg-ob-bg shadow-[var(--ob-shadow)] min-[561px]:inset-y-3 min-[561px]:right-3 min-[561px]:rounded-[28px]"
       >
-        <header className="flex items-start gap-3 border-b border-ob-line px-6 pt-5 pb-4">
+        <header className="flex items-start gap-3 px-6 pt-6 pb-4" style={{ borderBottom: `1px solid ${who.wash}` }}>
           <div className="min-w-0 flex-1">
-            <span className="ob-pill inline-block bg-ob-panel px-2.5 text-[12px] leading-6 text-ob-ink">
-              {sourceName(current?.doc?.source ?? citation.source)}
-            </span>
-            <h2 id="ob-doc-title" className="mt-2 text-[20px] leading-tight font-semibold tracking-[-0.01em]">
+            <SourceChip source={source} label={sourceName(source)} />
+            <h2 id="ob-doc-title" className="mt-3 text-[22px] leading-tight font-medium tracking-[-0.03em]">
               {title}
             </h2>
-            <p className="ob-meta mt-1 font-mono text-[12px] break-all">{citation.doc_id}</p>
+            <p className="ob-mono mt-1.5 break-all text-ob-muted">{citation.doc_id}</p>
           </div>
           <button
             ref={closeRef}
             type="button"
             onClick={onClose}
             aria-label="close document"
-            className="ob-pill flex size-9 shrink-0 items-center justify-center hover:bg-ob-panel"
+            className="ob-pill flex size-9 shrink-0 items-center justify-center bg-ob-panel hover:bg-ob-line"
           >
             <X className="size-4" aria-hidden />
           </button>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
           {!current ? (
-            <TextShimmer className="text-[14px]">opening</TextShimmer>
+            <p className="flex items-center gap-2 text-[14px] text-ob-muted">
+              <Brain size={20} eyes="up" />
+              opening
+            </p>
           ) : current.error ? (
-            <p className="text-[14px] text-ob-muted">{current.error}</p>
+            <p className="flex items-center gap-2 text-[14px] text-ob-muted">
+              <Brain size={20} eyes="closed" />
+              {current.error}
+            </p>
           ) : (
             <div className={PROSE} data-role="document">
               <Markdown>{current.doc!.content}</Markdown>

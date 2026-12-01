@@ -1,9 +1,9 @@
 "use client"
 
 import Link from "next/link"
-import { Upload } from "lucide-react"
 import { useRef, useState } from "react"
 
+import { Critter } from "@/components/cast/cast"
 import { orgbrain } from "@/lib/orgbrain"
 import { cn } from "@/lib/utils"
 
@@ -70,13 +70,13 @@ export function UploadDrop({ onUploaded, waitIndexed }: { onUploaded: () => void
         }}
         className={cn(
           "ob-panel flex flex-col items-center gap-2 border-2 border-dashed px-6 py-10 text-center transition-colors",
-          over ? "border-ob-accent" : "border-ob-line",
+          over ? "border-ob-ink" : "border-ob-line",
         )}
       >
-        <Upload className="size-5 text-ob-muted" aria-hidden />
+        <Critter id="files" size={36} eyes={over ? "up" : "open"} />
         <p className="text-[15px]">
           drop .md, .txt, .pdf or .docx files here, or{" "}
-          <button type="button" onClick={() => input.current?.click()} className="underline underline-offset-2 hover:text-ob-accent-ink">
+          <button type="button" onClick={() => input.current?.click()} className="underline underline-offset-2 hover:text-ob-ink-2">
             browse
           </button>
         </p>
@@ -102,7 +102,7 @@ export function UploadDrop({ onUploaded, waitIndexed }: { onUploaded: () => void
               {it.state === "indexed" ? (
                 <Link
                   href={`/?q=${encodeURIComponent(`what's in ${it.name}?`)}`}
-                  className="text-ob-accent-ink underline underline-offset-2"
+                  className="text-ob-ink underline underline-offset-2"
                 >
                   indexed, ask me about it
                 </Link>

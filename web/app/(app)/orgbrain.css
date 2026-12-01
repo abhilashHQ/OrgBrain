@@ -1,31 +1,37 @@
-/* In the base layer so Tailwind utilities on an .ob element (a portalled popup) still win. */
+/* Tokens from DESIGN.md. The chrome is ink and gray; every color on screen comes from the cast in
+   components/cast. In the base layer so Tailwind utilities on an .ob element (a portalled popup) still win. */
 @layer base {
   .ob {
     --ob-bg: #ffffff;
-    --ob-ink: #111111;
-    --ob-muted: #6b6b6b;
-    --ob-line: #ececec;
-    --ob-panel: #f6f6f4;
-    --ob-accent: #2f9bff;
-    /* The accent fails 4.5:1 as text on white, so text in the accent colour uses this darker step of it. */
-    --ob-accent-ink: #0860bb;
-    --ob-accent-soft: #e8f3ff;
+    --ob-ink: #131316;
+    --ob-ink-2: #44444d;
+    --ob-muted: #6e6e78;
+    --ob-line: #efefec;
+    --ob-panel: #f5f5f3;
+    --ob-new: #fff3c4;
+    --ob-new-ink: #6b5200;
     --ob-pending: #f5a524;
-    --ob-ok: #17a34a;
-    --ob-ok-ink: #15803d;
-    --ob-off: #9b9b9b;
+    --ob-pending-ink: #8a5300;
+    --ob-ok: #10a760;
+    --ob-ok-ink: #0b7a45;
+    --ob-off: #b4b4bb;
     --ob-error: #e5484d;
     --ob-error-ink: #c9282d;
+    --ob-shadow: 0 18px 40px -16px rgb(0 0 0 / 0.25);
     background: var(--ob-bg);
     color: var(--ob-ink);
+    font-family: var(--font-general-sans), ui-sans-serif, system-ui, sans-serif;
     font-size: 15px;
-    line-height: 1.6;
+    font-weight: 450;
+    line-height: 1.65;
   }
-  .ob h1 { font-size: 36px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; }
-  .ob .ob-card { background: var(--ob-bg); border: 1px solid var(--ob-line); border-radius: 20px; }
-  .ob .ob-panel { background: var(--ob-panel); border-radius: 20px; }
+  .ob h1 { font-size: 32px; line-height: 1.1; font-weight: 500; letter-spacing: -0.035em; }
+  .ob .ob-card { background: var(--ob-bg); border: 1px solid var(--ob-line); border-radius: 28px; }
+  .ob .ob-panel { background: var(--ob-panel); border-radius: 28px; }
   .ob .ob-pill { border-radius: 999px; }
   .ob .ob-meta { font-size: 13px; color: var(--ob-muted); }
-  .ob :focus-visible { outline: 2px solid var(--ob-accent); outline-offset: 2px; }
-  .ob .ob-lift { animation: lift-in 0.28s ease-out both; }
+  .ob .ob-mono { font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 12px; letter-spacing: 0; }
+  .ob .ob-pixel { font-family: var(--font-pixelify), ui-monospace, monospace; font-weight: 500; }
+  .ob :focus-visible { outline: 2px solid var(--ob-ink); outline-offset: 2px; }
+  .ob .ob-lift { animation: lift-in 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 }

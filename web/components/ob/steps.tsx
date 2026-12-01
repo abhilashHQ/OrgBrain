@@ -3,7 +3,7 @@
 import { ChevronRight } from "lucide-react"
 import { useState } from "react"
 
-import { TextShimmer } from "@/components/ui/text-shimmer"
+import { Brain, Critter } from "@/components/cast/cast"
 import { stepSummary, type StepLine } from "@/lib/steps"
 import { cn } from "@/lib/utils"
 
@@ -13,7 +13,7 @@ function Dot({ state }: { state: StepLine["state"] }) {
       aria-hidden
       className={cn(
         "mt-[9px] size-1.5 shrink-0 rounded-full",
-        state === "running" && "animate-pulse bg-ob-accent",
+        state === "running" && "bg-ob-ok",
         state === "done" && "bg-ob-ink",
         state === "failed" && "bg-ob-error",
       )}
@@ -36,7 +36,14 @@ function Line({ step }: { step: StepLine }) {
         ) : (
           step.text
         )}
-        {step.detail ? <span className="ob-meta ml-2">{step.detail}</span> : null}
+        {step.sources?.length ? (
+          <span className="ml-2 inline-flex translate-y-[2px] gap-1" aria-label={step.detail}>
+            {step.sources.map((s) => (
+              <Critter key={s} source={s} size={14} title={s.replace(/_/g, " ")} />
+            ))}
+          </span>
+        ) : null}
+        {step.detail && !(step.sources?.length && step.state === "running") ? <span className="ob-meta ml-2">{step.detail}</span> : null}
         {step.state === "failed" ? <span className="ml-2 text-[13px] text-ob-error-ink">failed</span> : null}
       </span>
     </li>
@@ -64,7 +71,12 @@ export function Steps({
             <Line key={s.id} step={s} />
           ))}
         </ul>
-        {thinking ? <TextShimmer className="text-[14px]">thinking</TextShimmer> : null}
+        {thinking ? (
+          <p className="flex items-center gap-2 text-[14px] text-ob-muted">
+            <Brain size={20} eyes="up" />
+            thinking
+          </p>
+        ) : null}
       </div>
     )
   }

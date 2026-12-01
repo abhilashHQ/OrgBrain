@@ -4,6 +4,8 @@ export type StepLine = {
   text: string
   detail?: string
   query?: string
+  /** Source filter on a search, shown as critters. */
+  sources?: string[]
   state: "running" | "done" | "failed"
   memoryId?: number
 }
@@ -17,12 +19,20 @@ function quoted(v: unknown): string | undefined {
 }
 
 /** One readable line per MCP tool call (tools from src/orgbrain/mcp_server.py). */
-export function stepText(tool: string, args: Record<string, unknown>): { text: string; detail?: string; query?: string } {
+export function stepText(
+  tool: string,
+  args: Record<string, unknown>,
+): { text: string; detail?: string; query?: string; sources?: string[] } {
   switch (tool) {
     case "search": {
       const q = quoted(args.query)
-      const sources = Array.isArray(args.sources) && args.sources.length ? args.sources.join(", ") : undefined
-      return { text: q ? `searching "${q}"` : "searching", query: q, detail: sources ? `in ${sources.replace(/_/g, " ")}` : undefined }
+      const sources = Array.isArray(args.sources) && args.sources.length ? args.sources.map(String) : undefined
+      return {
+        text: q ? `searching "${q}"` : "searching",
+        query: q,
+        detail: sources ? `in ${sources.join(", ").replace(/_/g, " ")}` : undefined,
+        sources,
+      }
     }
     case "lookup": {
       const q = quoted(args.phrase)

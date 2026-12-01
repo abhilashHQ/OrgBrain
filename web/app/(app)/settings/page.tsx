@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 
+import { Avatar } from "@/components/cast/cast"
 import { orgbrain, type Health, type RuntimeConfig } from "@/lib/orgbrain"
 import { cn } from "@/lib/utils"
 
@@ -20,7 +21,7 @@ function Field({ label, id, children }: { label: string; id: string; children: R
 }
 
 const INPUT =
-  "h-11 rounded-[16px] border border-ob-line bg-ob-bg px-4 text-[15px] outline-none placeholder:text-ob-muted focus:border-ob-accent"
+  "h-11 rounded-[14px] bg-ob-panel px-4 text-[15px] outline-none placeholder:text-ob-muted focus-visible:outline-2 focus-visible:outline-ob-ink"
 
 export default function SettingsPage() {
   const [cfg, setCfg] = useState<RuntimeConfig | null>(null)
@@ -83,7 +84,7 @@ export default function SettingsPage() {
   return (
     <div className="mx-auto w-full max-w-[920px] px-6 pt-16 pb-16">
       <h1>settings</h1>
-      <p className="mt-3 text-ob-muted">which model answers. changes apply to the next question.</p>
+      <p className="mt-3 text-ob-ink-2">which model answers. changes apply to the next question.</p>
 
       {cfg ? (
         <section className="ob-card mt-8 flex flex-col gap-6 p-6" aria-label="model">
@@ -102,7 +103,7 @@ export default function SettingsPage() {
                 onClick={() => edit({ runtime: value })}
                 className={cn(
                   "ob-pill px-4 text-[14px] leading-9",
-                  cfg.runtime === value ? "bg-ob-bg font-medium shadow-[0_1px_3px_rgb(0_0_0/0.08)]" : "text-ob-muted hover:text-ob-ink",
+                  cfg.runtime === value ? "bg-ob-bg font-medium shadow-[0_1px_3px_rgb(0_0_0/0.08)]" : "text-ob-ink-2 hover:text-ob-ink",
                 )}
               >
                 {label}
@@ -151,8 +152,8 @@ export default function SettingsPage() {
                     aria-checked={cfg.effort === e}
                     onClick={() => edit({ effort: e })}
                     className={cn(
-                      "ob-pill border px-4 text-[14px] leading-9",
-                      cfg.effort === e ? "border-ob-ink bg-ob-ink text-white" : "border-ob-line hover:border-ob-ink",
+                      "ob-pill px-4 text-[14px] leading-9",
+                      cfg.effort === e ? "bg-ob-ink text-white" : "bg-ob-panel hover:bg-ob-line",
                     )}
                   >
                     {e}
@@ -201,26 +202,28 @@ export default function SettingsPage() {
         <p className="mt-8 text-ob-muted">{error}</p>
       ) : null}
 
-      <section className="ob-panel mt-6 flex flex-col gap-1 p-6" aria-label="health" data-role="health">
-        <p className="text-[14px] font-medium">health</p>
-        {health ? (
-          <p className="text-[15px]">
-            <span className="mr-2 inline-block size-1.5 rounded-full bg-ob-ok align-middle" aria-hidden />
-            {health.status}, answering with <span className="font-mono text-[14px]">{health.runtime}</span>
-            {health.model ? (
-              <>
-                {" "}
-                on <span className="font-mono text-[14px]">{health.model}</span>
-              </>
-            ) : null}
-          </p>
-        ) : (
-          <p className="text-[15px] text-ob-muted">can&apos;t reach the api</p>
-        )}
+      <section className="ob-panel mt-6 flex items-center gap-4 p-6" aria-label="health" data-role="health">
+        <Avatar id="brain" status={health ? "live" : "idle"} size={44} />
+        <div>
+          <p className="text-[15px] font-medium">health</p>
+          {health ? (
+            <p className="text-[15px]">
+              {health.status}, answering with <span className="ob-mono text-[13px]">{health.runtime}</span>
+              {health.model ? (
+                <>
+                  {" "}
+                  on <span className="ob-mono text-[13px]">{health.model}</span>
+                </>
+              ) : null}
+            </p>
+          ) : (
+            <p className="text-[15px] text-ob-muted">can&apos;t reach the api</p>
+          )}
+        </div>
       </section>
 
-      <section className="ob-card mt-6 p-6">
-        <p className="ob-meta">using a personal chatgpt plan for a team bot is between you and openai&apos;s terms.</p>
+      <section className="mt-6 px-1">
+        <p className="ob-mono text-ob-muted">using a personal chatgpt plan for a team bot is between you and openai&apos;s terms.</p>
       </section>
     </div>
   )

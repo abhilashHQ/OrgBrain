@@ -292,10 +292,11 @@ html[data-record][data-idle] * { cursor: none !important; }
   --color-ob-muted: var(--ob-muted);
   --color-ob-line: var(--ob-line);
   --color-ob-panel: var(--ob-panel);
-  --color-ob-accent: var(--ob-accent);
-  --color-ob-accent-ink: var(--ob-accent-ink);
-  --color-ob-accent-soft: var(--ob-accent-soft);
+  --color-ob-ink-2: var(--ob-ink-2);
+  --color-ob-new: var(--ob-new);
+  --color-ob-new-ink: var(--ob-new-ink);
   --color-ob-pending: var(--ob-pending);
+  --color-ob-pending-ink: var(--ob-pending-ink);
   --color-ob-ok: var(--ob-ok);
   --color-ob-ok-ink: var(--ob-ok-ink);
   --color-ob-off: var(--ob-off);

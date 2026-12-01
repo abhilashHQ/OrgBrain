@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 
+import { Brain } from "@/components/cast/cast"
 import { MemoryCard, type Decide } from "@/components/ob/memory-card"
 import { memoriesChanged } from "@/components/ob/turn"
 import { useIdentity } from "@/lib/identity"
@@ -97,12 +98,13 @@ export default function MemoryPage() {
   return (
     <div className="mx-auto w-full max-w-[920px] px-6 pt-16 pb-16">
       <h1>memory</h1>
-      <p className="mt-3 text-ob-muted">
-        things the team told me to remember. i only treat a note as true once an admin approves it.
+      <p className="mt-3 text-ob-ink-2">
+        things the team told me to remember. i only treat a note as true once an admin approves it, and an admin can make
+        me forget any of them.
       </p>
 
-      <section className="ob-panel mt-8 p-4" aria-label="teach orgbrain">
-        <label htmlFor="teach" className="block px-1 text-[14px] font-medium">
+      <section className="ob-panel mt-8 p-5" aria-label="teach orgbrain">
+        <label htmlFor="teach" className="block px-1 text-[15px] font-medium">
           teach orgbrain
         </label>
         <textarea
@@ -112,7 +114,7 @@ export default function MemoryPage() {
           rows={2}
           disabled={!person}
           placeholder="something the team should keep knowing, like a decision or a renamed system"
-          className="mt-2 w-full resize-none rounded-[16px] border border-ob-line bg-ob-bg px-4 py-3 text-[15px] outline-none placeholder:text-ob-muted focus:border-ob-accent"
+          className="mt-2 w-full resize-none rounded-[14px] bg-ob-bg px-4 py-3 text-[15px] outline-none placeholder:text-ob-muted focus-visible:outline-2 focus-visible:outline-ob-ink"
         />
         <div className="mt-2 flex items-center justify-end gap-3">
           {proposeError ? <p className="flex-1 text-[13px] text-ob-error-ink">{proposeError}</p> : null}
@@ -136,25 +138,37 @@ export default function MemoryPage() {
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
             className={cn(
-              "ob-pill border px-4 text-[14px] leading-9",
-              tab === t.id ? "border-ob-ink bg-ob-ink text-white" : "border-ob-line hover:border-ob-ink",
+              "ob-pill flex items-center px-4 text-[14px] leading-9",
+              tab === t.id ? "bg-ob-ink text-white" : "bg-ob-panel hover:bg-ob-line",
             )}
           >
             {t.label}
-            {t.id === "waiting" && count("waiting") ? <span className="ml-1.5 opacity-70">{count("waiting")}</span> : null}
+            {t.id === "waiting" && count("waiting") ? (
+              <span className="ob-mono ml-2 flex items-center gap-1 opacity-80">
+                <span className="size-2 rounded-full bg-ob-pending" aria-hidden />
+                {count("waiting")}
+              </span>
+            ) : null}
           </button>
         ))}
       </div>
 
       <div role="tabpanel" aria-label={current.label} className="mt-5">
-        {!admin && tab === "waiting" && count("waiting") ? <p className="ob-meta mb-3">only admins can approve</p> : null}
+        {!admin && tab === "waiting" && count("waiting") ? <p className="ob-mono mb-3 text-ob-muted">only admins can approve</p> : null}
         {loadError ? <p className="text-ob-muted">{loadError}</p> : null}
-        {memories && !shown.length ? <p className="text-ob-muted">{EMPTY[tab]}</p> : null}
-        <ul className="flex flex-col gap-3">
-          {shown.map((m) => (
-            <MemoryCard key={m.id} memory={m} admin={admin} error={errors[m.id]} onDecide={decide} />
-          ))}
-        </ul>
+        {memories && !shown.length ? (
+          <div className="ob-panel flex flex-col items-center gap-3 px-6 py-10 text-center">
+            <Brain size={48} eyes={tab === "history" ? "closed" : "open"} />
+            <p className="max-w-[420px] text-ob-ink-2">{EMPTY[tab]}</p>
+          </div>
+        ) : null}
+        {shown.length ? (
+          <ul className="ob-card px-5">
+            {shown.map((m) => (
+              <MemoryCard key={m.id} memory={m} admin={admin} error={errors[m.id]} onDecide={decide} />
+            ))}
+          </ul>
+        ) : null}
       </div>
     </div>
   )

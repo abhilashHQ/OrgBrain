@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react"
 import { Menu, Plus, X } from "lucide-react"
 
 import { newChat } from "@/components/ob/chat"
-import { PixelLogo } from "@/components/ob/logo"
+import { Brain } from "@/components/cast/cast"
 import { Nav } from "@/components/ob/nav"
 import { AdminPill, PersonAvatar, PersonPicker } from "@/components/ob/person-picker"
 import { onChatsChanged, useIdentity } from "@/lib/identity"
@@ -91,13 +91,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
         )}
       >
         <Link href="/" onClick={fresh} className="flex items-center gap-2 px-3 max-[899px]:pl-12">
-          <PixelLogo size={24} />
-          <span className="text-[17px] font-semibold tracking-[-0.01em]">orgbrain</span>
+          <Brain size={26} />
+          <span className="text-[19px] font-medium tracking-[-0.035em]">orgbrain</span>
         </Link>
         <Link
           href="/"
           onClick={fresh}
-          className="ob-pill mt-5 mb-3 flex h-9 items-center justify-center gap-1.5 bg-ob-ink text-[14px] font-medium text-white hover:bg-black/80"
+          className="ob-pill mt-5 mb-3 flex h-10 items-center justify-center gap-1.5 bg-ob-ink text-[14px] font-medium text-white hover:bg-black/80"
         >
           <Plus className="size-4" aria-hidden />
           new chat
@@ -106,7 +106,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <div className="mt-6 min-h-0 flex-1 overflow-y-auto">
           {person ? (
             <>
-              <h2 className="ob-meta px-3 pb-1">chats</h2>
+              <h2 className="ob-mono px-3 pb-1.5 text-ob-muted">chats</h2>
               {chats.length ? (
                 <ul aria-label="chats" className="flex flex-col gap-0.5">
                   {chats.map((c) => {
@@ -118,7 +118,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                           onClick={close}
                           aria-current={pathname === href ? "page" : undefined}
                           className={cn(
-                            "block truncate rounded-xl px-3 py-1.5 text-[13.5px]",
+                            "block truncate rounded-[14px] px-3 py-1.5 text-[13.5px]",
                             pathname === href ? "bg-ob-panel text-ob-ink" : "text-ob-muted hover:bg-ob-panel hover:text-ob-ink",
                           )}
                         >
@@ -148,7 +148,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => setPicking(true)}
-                className="ob-pill shrink-0 border border-ob-line px-2.5 text-[12.5px] leading-7 hover:bg-ob-panel"
+                className="ob-pill shrink-0 bg-ob-panel px-3 text-[12.5px] leading-7 hover:bg-ob-line"
               >
                 switch
               </button>
@@ -157,7 +157,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setPicking(true)}
-              className="ob-pill h-9 w-full border border-ob-line text-[14px] hover:bg-ob-panel"
+              className="ob-pill h-10 w-full bg-ob-panel text-[14px] hover:bg-ob-line"
             >
               pick who you are
             </button>

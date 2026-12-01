@@ -8,6 +8,7 @@ describe("stepText", () => {
       text: 'searching "canary rollout"',
       query: "canary rollout",
       detail: "in slack, google drive",
+      sources: ["slack", "google_drive"],
     })
     expect(stepText("search", { query: "x" }).detail).toBeUndefined()
     expect(stepText("lookup", { phrase: "billing-service" }).text).toBe('looking up "billing-service"')

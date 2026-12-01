@@ -12,9 +12,7 @@ const label = { ...mono, fontSize: 12, color: "#6E6E78" }
 
 export default function BrandPage() {
   return (
-    <main style={{ fontFamily: '"General Sans", system-ui, sans-serif', color: "#131316", background: "#fff" }}>
-      <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,450,500&display=swap" precedence="default" />
-      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&display=swap" precedence="default" />
+    <main style={{ fontFamily: "var(--font-general-sans), system-ui, sans-serif", color: "#131316", background: "#fff" }}>
 
       <section style={{ position: "relative", height: 560, overflow: "hidden" }}>
         <Scene kind="library" className="absolute inset-0 h-full w-full" />
@@ -116,7 +114,7 @@ export default function BrandPage() {
         <h2 style={{ fontSize: 40, fontWeight: 500, letterSpacing: "-0.045em", marginTop: 72 }}>the pixel lockup.</h2>
         <div style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 18 }}>
           <Brain size={56} />
-          <span style={{ fontFamily: '"Pixelify Sans", monospace', fontSize: 56, fontWeight: 500, letterSpacing: "-0.01em" }}>orgbrain</span>
+          <span style={{ fontFamily: "var(--font-pixelify), monospace", fontSize: 56, fontWeight: 500, letterSpacing: "-0.01em" }}>orgbrain</span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 24, marginTop: 24 }}>
           {[16, 24, 32, 48].map((s) => (
