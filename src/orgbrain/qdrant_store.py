@@ -1,10 +1,12 @@
 """Qdrant-backed search: BM25 over whole documents and dense MaxP over chunks, fused by doc, reranked.
 
-  documents  one point per doc: sparse "bm25" (IDF modifier), payload doc_id, source, title, content (on disk)
+  documents  one point per doc: sparse "bm25" (IDF modifier, index on disk), payload doc_id, source, title, content
+             (on disk)
+  chunks     one point per 512-token chunk: dense "dense" (fp16 and HNSW graph on disk, binary quantization in RAM),
+             payload doc_id, source, chunk_idx
 
-Exact phrase lookup goes to a PhraseIndex (SQLite FTS5, orgbrain.fts) when one is given.
-  chunks     one point per 512-token chunk: dense "dense" (fp16 on disk, binary quantization in RAM), payload doc_id,
-             source, chunk_idx
+Exact phrase lookup goes to a PhraseIndex (SQLite FTS5, orgbrain.fts) when one is given. Only the binary codes stay
+in RAM so the stack fits a small Docker VM.
 """
 
 import re
@@ -66,11 +68,19 @@ def chunk_point_id(doc_id: str, chunk_idx: int) -> str:
     return str(uuid.uuid5(_NS, f"orgbrain:chunk:{doc_id}:{chunk_idx}"))
 
 
+# The same on-disk layout as ensure_collections, as REST PATCH bodies, for collections restored from older snapshots.
+ON_DISK_PATCHES = {
+    CHUNKS: {"hnsw_config": {"on_disk": True}},
+    DOCS: {"sparse_vectors": {"bm25": {"index": {"on_disk": True}}}},
+}
+
+
 def ensure_collections(client: QdrantClient, dim: int = DIM, bulk: bool = False) -> None:
     if not client.collection_exists(DOCS):
         client.create_collection(
             DOCS, vectors_config={}, on_disk_payload=True,
-            sparse_vectors_config={"bm25": models.SparseVectorParams(modifier=models.Modifier.IDF)},
+            sparse_vectors_config={"bm25": models.SparseVectorParams(
+                modifier=models.Modifier.IDF, index=models.SparseIndexParams(on_disk=True))},
         )
     if not client.collection_exists(CHUNKS):
         client.create_collection(
@@ -78,6 +88,7 @@ def ensure_collections(client: QdrantClient, dim: int = DIM, bulk: bool = False)
             vectors_config={"dense": models.VectorParams(size=dim, distance=models.Distance.COSINE, on_disk=True,
                                                          datatype=models.Datatype.FLOAT16)},
             quantization_config=models.BinaryQuantization(binary=models.BinaryQuantizationConfig(always_ram=True)),
+            hnsw_config=models.HnswConfigDiff(on_disk=True),
             optimizers_config=models.OptimizersConfigDiff(indexing_threshold=0) if bulk else None,
         )
     for name in (DOCS, CHUNKS):

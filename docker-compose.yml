@@ -11,6 +11,7 @@ x-env: &env
 services:
   qdrant:
     image: qdrant/qdrant:v1.19.1
+    mem_limit: 1536m
     ports: ["127.0.0.1:${ORGBRAIN_QDRANT_PORT:-6333}:6333"]
     volumes: [qdrant:/qdrant/storage]
     environment:
@@ -19,6 +20,7 @@ services:
 
   postgres:
     image: postgres:17
+    mem_limit: 256m
     ports: ["127.0.0.1:${ORGBRAIN_POSTGRES_PORT:-5432}:5432"]
     environment:
       POSTGRES_USER: orgbrain
@@ -33,12 +35,14 @@ services:
 
   redis:
     image: redis:8
+    mem_limit: 128m
     ports: ["127.0.0.1:${ORGBRAIN_REDIS_PORT:-6379}:6379"]
     volumes: [redis:/data]
     restart: unless-stopped
 
   migrate:
     image: orgbrain
+    mem_limit: 256m
     build: { context: ., dockerfile: docker/app.Dockerfile }
     command: alembic upgrade head
     environment: *env
@@ -47,6 +51,7 @@ services:
 
   models:
     image: orgbrain-models
+    mem_limit: 2g
     build: { context: ., dockerfile: docker/models.Dockerfile }
     gpus: all
     volumes: [hf:/hf]
@@ -59,6 +64,7 @@ services:
 
   search:
     image: orgbrain
+    mem_limit: 384m
     command: orgbrain-search --backend qdrant --host 0.0.0.0
     environment: *env
     volumes: [data:/app/data]
@@ -70,6 +76,7 @@ services:
 
   api:
     image: orgbrain
+    mem_limit: 768m
     command: orgbrain-api --host 0.0.0.0 ${ORGBRAIN_API_ARGS:-}
     # Codex's read-only sandbox (bubblewrap) needs user namespaces, which Docker's default seccomp profile blocks.
     security_opt: [seccomp=unconfined]
@@ -85,6 +92,7 @@ services:
 
   worker:
     image: orgbrain
+    mem_limit: 384m
     command: orgbrain-worker
     environment: *env
     volumes: [data:/app/data]
@@ -95,6 +103,7 @@ services:
 
   web:
     image: orgbrain-web
+    mem_limit: 256m
     build: { context: web, args: { ORGBRAIN_API_URL: http://api:8000 } }
     ports: ["127.0.0.1:${ORGBRAIN_WEB_PORT:-3000}:3000"]
     depends_on: [api]
@@ -103,6 +112,7 @@ services:
   slack:
     profiles: [slack]
     image: orgbrain
+    mem_limit: 512m
     command: orgbrain-slack run
     security_opt: [seccomp=unconfined]
     environment:

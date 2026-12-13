@@ -170,3 +170,21 @@ async def test_restore_refuses_a_collection_with_points_without_force(build, tmp
     with pytest.raises(FileExistsError, match="chunks"):
         await demo_index.restore(read_manifest(build / MANIFEST), build, _settings(tmp_path), people=people_store)
     assert fake_qdrant["uploads"] == []
+
+
+def test_upload_snapshot_moves_the_restored_index_to_disk(tmp_path, monkeypatch):
+    snap = tmp_path / "chunks.snapshot"
+    snap.write_bytes(b"x")
+    calls = []
+
+    class Ok:
+        def raise_for_status(self):
+            return None
+
+    monkeypatch.setattr(demo_index.httpx, "post", lambda url, **kw: calls.append(("post", url)) or Ok())
+    monkeypatch.setattr(demo_index.httpx, "patch", lambda url, json, **kw: calls.append(("patch", url, json)) or Ok())
+    demo_index.upload_snapshot("http://q:6333", "chunks", snap)
+    assert calls == [
+        ("post", "http://q:6333/collections/chunks/snapshots/upload"),
+        ("patch", "http://q:6333/collections/chunks", {"hnsw_config": {"on_disk": True}}),
+    ]

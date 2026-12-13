@@ -14,6 +14,7 @@ from huggingface_hub import snapshot_download
 
 from orgbrain.config import Settings
 from orgbrain.fts import ensure_live
+from orgbrain.qdrant_store import ON_DISK_PATCHES
 
 MANIFEST = "manifest.json"
 DEFAULT_REPO = "abhilash242299/orgbrain-redwood-index"
@@ -115,6 +116,8 @@ def upload_snapshot(qdrant_url: str, collection: str, path: Path) -> None:
         r.raise_for_status()
     finally:
         f.close()
+    if patch := ON_DISK_PATCHES.get(collection):
+        httpx.patch(f"{qdrant_url}/collections/{collection}", json=patch, timeout=60).raise_for_status()
 
 
 def _decompress(src: Path, dest: Path) -> None:
