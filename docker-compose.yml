@@ -102,6 +102,24 @@ services:
       models: { condition: service_healthy }
     restart: unless-stopped
 
+  syncd:
+    build: { context: syncd }
+    mem_limit: 64m
+    environment:
+      <<: *env
+      GOMEMLIMIT: 48MiB
+      ORGBRAIN_SECRET_KEY: ${ORGBRAIN_SECRET_KEY:-}
+      SYNCD_INTERNAL_TOKEN: ${SYNCD_INTERNAL_TOKEN:-}
+      SYNCD_WORKERS: ${SYNCD_WORKERS:-4}
+      SYNCD_MAX_INGEST_LAG: ${SYNCD_MAX_INGEST_LAG:-5000}
+      SYNCD_ENABLE_FAKE: ${SYNCD_ENABLE_FAKE:-0}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
   web:
     image: orgbrain-web
     mem_limit: 256m

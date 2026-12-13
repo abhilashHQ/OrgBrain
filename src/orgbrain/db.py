@@ -1,8 +1,9 @@
 from datetime import datetime
 
-from sqlalchemy import (JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Identity, Integer, PrimaryKeyConstraint,
-                        String, Text, func, select)
+from sqlalchemy import (JSON, BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Identity, Index, Integer,
+                        LargeBinary, PrimaryKeyConstraint, String, Text, UniqueConstraint, func, select)
 from sqlalchemy import text as sql_text
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -105,6 +106,71 @@ class Outbox(Base):
     payload: Mapped[dict] = mapped_column(JSON, server_default=sql_text("'{}'"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class Connection(Base):
+    __tablename__ = "connections"
+    __table_args__ = (
+        CheckConstraint("scope IN ('workspace', 'personal')"),
+        CheckConstraint("(scope = 'personal') = (owner_user_id IS NOT NULL)"),
+        CheckConstraint("status IN ('active', 'needs_auth', 'paused', 'error')"),
+    )
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(64), ForeignKey("workspaces.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    scope: Mapped[str] = mapped_column(String(16))
+    owner_user_id: Mapped[str | None] = mapped_column(String(64), ForeignKey("users.id"))
+    account_label: Mapped[str] = mapped_column(Text)
+    creds_ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
+    status: Mapped[str] = mapped_column(String(16), server_default="active")
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(String(64), ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SyncState(Base):
+    __tablename__ = "sync_state"
+    __table_args__ = (CheckConstraint("lane IN ('backfill', 'incremental')"),)
+    connection_id: Mapped[str] = mapped_column(ForeignKey("connections.id", ondelete="CASCADE"), primary_key=True)
+    lane: Mapped[str] = mapped_column(String(16), primary_key=True)
+    cursor: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), server_default=sql_text("'{}'"))
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    lease_owner: Mapped[str | None] = mapped_column(String(32))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_ok_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    docs_seen: Mapped[int] = mapped_column(BigInteger, server_default="0")
+
+
+class Document(Base):
+    __tablename__ = "documents"
+    __table_args__ = (
+        UniqueConstraint("connection_id", "external_id"),
+        Index("ix_documents_connection_deleted", "connection_id", "deleted_at"),
+        CheckConstraint("visibility IN ('workspace', 'owner', 'acl')"),
+    )
+    id: Mapped[str] = mapped_column(String(512), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(String(64), ForeignKey("workspaces.id"), index=True)
+    connection_id: Mapped[str | None] = mapped_column(ForeignKey("connections.id", ondelete="SET NULL"))
+    source: Mapped[str] = mapped_column(String(32))
+    external_id: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    url: Mapped[str | None] = mapped_column(Text)
+    author: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    content_hash: Mapped[str] = mapped_column(String(64))
+    visibility: Mapped[str] = mapped_column(String(16))
+    principals: Mapped[list[str]] = mapped_column(JSON().with_variant(ARRAY(Text), "postgresql"))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    indexed_hash: Mapped[str | None] = mapped_column(String(64))
+
+
+class SyncError(Base):
+    __tablename__ = "sync_errors"
+    connection_id: Mapped[str] = mapped_column(ForeignKey("connections.id", ondelete="CASCADE"), primary_key=True)
+    external_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    message: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
 class Memory(WorkspaceScoped, Base):
