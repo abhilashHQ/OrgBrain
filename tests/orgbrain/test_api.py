@@ -34,12 +34,15 @@ async def test_follow_up_resumes_the_runtime_session():
 @pytest.mark.anyio
 async def test_runtime_failure_becomes_an_error_event():
     class Broken(FakeRuntime):
-        async def run(self, message, session_id=None):
+        async def run(self, message, session_id=None, *, run_token):
             raise RuntimeError("codex exited")
             yield
 
-    _, events = await ask((await app_for(Broken()))[0], {"message": "q"})
+    app, _ = await app_for(Broken())
+    _, events = await ask(app, {"message": "q"})
     assert events == [("error", {"message": "codex exited"})]
+    for pattern in ("run:*", "private:*", "conversation:*"):
+        assert not await app.state.redis.keys(pattern)
 
 
 @pytest.mark.anyio
@@ -57,7 +60,7 @@ async def test_turn_is_saved_with_citations():
 
 
 class FakeMemories:
-    async def list(self, status=None, *, workspace_id):
+    async def list(self, status=None, *, workspace_id, user_id):
         return [{"id": 1, "status": status or "pending"}]
 
     async def decide(self, mid, action, user_id, *, workspace_id, slack):
@@ -79,9 +82,9 @@ class RecordingRuntime(FakeRuntime):
         super().__init__()
         self.messages = []
 
-    async def run(self, message, session_id=None):
+    async def run(self, message, session_id=None, *, run_token):
         self.messages.append(message)
-        async for ev in super().run(message, session_id):
+        async for ev in super().run(message, session_id, run_token=run_token):
             yield ev
 
 
@@ -145,7 +148,7 @@ async def test_cache_false_neither_reads_nor_writes_the_cache():
 
 
 class ProposingRuntime(FakeRuntime):
-    async def run(self, message, session_id=None):
+    async def run(self, message, session_id=None, *, run_token):
         yield ToolCall("propose_memory", {"fact": "x"})
         yield ToolResult("propose_memory", {"fact": "x"}, {"id": 7, "status": "pending"}, None)
         yield Message("Proposed.")

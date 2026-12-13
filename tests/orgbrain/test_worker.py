@@ -8,7 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from orgbrain.db import Base, ConversationStore, Outbox, enqueue
+from orgbrain.db import Base, ConversationStore, Document, Outbox, enqueue
+from orgbrain.scope import REDWOOD
 from orgbrain.worker import (ATTEMPTS, DEAD, GROUP, STREAM, consume_once, ensure_group, forever, is_transient,
                              relay_once)
 
@@ -23,11 +24,11 @@ class FakeWriter:
         self.calls = []
 
     def upsert(self, doc):
-        self.calls.append(("upsert", doc.doc_id, doc.source, doc.title, doc.content))
+        self.calls.append(("upsert", doc.doc_id, doc.source, doc.title, doc.content, doc.workspace_id, doc.principals))
         return [1.0, 0.0]
 
-    def delete(self, doc_id):
-        self.calls.append(("delete", doc_id))
+    def delete(self, doc_id, scope):
+        self.calls.append(("delete", doc_id, scope.workspace_id))
         return None
 
 
@@ -45,7 +46,8 @@ async def test_outbox_rows_reach_the_writer_once_and_in_order():
         enqueue(s, "upsert", "memory:1", {"source": "memory", "title": "Freeze", "content": "Dec 15"})
         enqueue(s, "delete", "file:n:a.md")
 
-    async def on_indexed(doc_id, vec):
+    async def on_indexed(doc_id, vec, scope):
+        assert scope == REDWOOD
         seen.append((doc_id, vec))
 
     await ensure_group(redis)
@@ -53,10 +55,40 @@ async def test_outbox_rows_reach_the_writer_once_and_in_order():
     assert await relay_once(sm, redis) == 2 and await relay_once(sm, redis) == 0
     assert await consume_once(redis, writer, on_indexed, block_ms=10) == 2
     assert await consume_once(redis, writer, on_indexed, block_ms=10) == 0
-    assert writer.calls == [("upsert", "memory:1", "memory", "Freeze", "Dec 15"), ("delete", "file:n:a.md")]
+    assert writer.calls == [("upsert", "memory:1", "memory", "Freeze", "Dec 15", "redwood", ["ws:redwood"]),
+                            ("delete", "file:n:a.md", "redwood")]
     assert seen == [("memory:1", [1.0, 0.0]), ("file:n:a.md", None)]
     async with sm() as s:
         assert all(r.published_at is not None for r in (await s.execute(select(Outbox))).scalars())
+
+
+@pytest.mark.anyio
+async def test_syncd_delete_is_scoped_from_the_persisted_document():
+    sm, redis, writer = await sessions(), fakeredis.aioredis.FakeRedis(decode_responses=True), FakeWriter()
+    async with sm.begin() as s:
+        s.add(Document(id="fake:c:1", workspace_id="team", source="fake", external_id="1", title="t", body="b",
+                       content_hash="hash", visibility="owner", principals=["user:a"]))
+        s.add(Outbox(kind="delete", doc_id="fake:c:1", payload={}))
+    await ensure_group(redis)
+    await relay_once(sm, redis)
+    assert await consume_once(redis, writer, block_ms=10) == 1
+    assert writer.calls == [("delete", "fake:c:1", "team")]
+    await sm.kw["bind"].dispose()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("access", [{}, {"workspace_id": "team"}, {"principals": ["user:a"]},
+                                    {"workspace_id": "team", "principals": []},
+                                    {"workspace_id": "team", "principals": "user:a"}])
+async def test_missing_or_invalid_scope_is_dead_lettered(access):
+    redis, writer = fakeredis.aioredis.FakeRedis(decode_responses=True), FakeWriter()
+    await ensure_group(redis)
+    payload = {"source": "files", "title": "title", "content": "private", **access}
+    await redis.xadd(STREAM, {"kind": "upsert", "doc_id": "x", "payload": json.dumps(payload)})
+    assert [await consume_once(redis, writer, block_ms=10) for _ in range(3)] == [0, 0, 1]
+    assert writer.calls == []
+    [(_, dead)] = await redis.xrange(DEAD)
+    assert dead["doc_id"] == "x" and "principals" in dead["error"]
 
 
 @pytest.mark.anyio
@@ -85,7 +117,8 @@ async def test_a_bad_event_is_dead_lettered_after_three_attempts_and_the_next_on
     await ensure_group(redis)
     await redis.xadd(STREAM, {"outbox_id": "1", "kind": "upsert", "doc_id": "memory:9", "payload": "{not json"})
     await redis.xadd(STREAM, {"outbox_id": "2", "kind": "upsert", "doc_id": "memory:10",
-                              "payload": json.dumps({"source": "memory", "title": "t", "content": "c"})})
+                              "payload": json.dumps({"source": "memory", "title": "t", "content": "c",
+                                                     "workspace_id": "redwood", "principals": ["ws:redwood"]})})
     assert [await consume_once(redis, writer, block_ms=10) for _ in range(2)] == [0, 0] and writer.calls == []
     assert await consume_once(redis, writer, block_ms=10) == 2 and [c[1] for c in writer.calls] == ["memory:10"]
     dead = await redis.xrange(DEAD)

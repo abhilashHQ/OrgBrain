@@ -13,20 +13,21 @@ from orgbrain.tools import TOOL_SPECS
 
 
 class ToolCaller(Protocol):
-    async def __call__(self, name: str, arguments: dict) -> dict: ...
+    async def __call__(self, name: str, arguments: dict, *, run_token: str) -> dict: ...
 
 
 class McpToolCaller:
     def __init__(self, url: str = "http://127.0.0.1:8765/mcp"):
         self.url = url
 
-    async def __call__(self, name: str, arguments: dict) -> dict:
+    async def __call__(self, name: str, arguments: dict, *, run_token: str) -> dict:
         from mcp import ClientSession
-        from mcp.client.streamable_http import streamable_http_client
+        from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
         from orgbrain.mcp_server import structured
 
-        async with streamable_http_client(self.url) as streams:
+        async with create_mcp_http_client(headers={"Authorization": f"Bearer {run_token}"}) as http, \
+                streamable_http_client(self.url, http_client=http) as streams:
             async with ClientSession(streams[0], streams[1]) as session:
                 await session.initialize()
                 result = await session.call_tool(name, arguments)
@@ -43,7 +44,7 @@ class ApiRuntime:
         self.instructions, self.max_steps = instructions, max_steps
         self.sessions: dict[str, list[dict]] = {}
 
-    async def run(self, message: str, session_id: str | None = None) -> AsyncIterator[Event]:
+    async def run(self, message: str, session_id: str | None = None, *, run_token: str) -> AsyncIterator[Event]:
         sid = session_id or uuid.uuid4().hex
         msgs = self.sessions.get(sid) or [{"role": "system", "content": self.instructions}]
         msgs.append({"role": "user", "content": message})
@@ -61,7 +62,7 @@ class ApiRuntime:
                 args = json.loads(tc.function.arguments or "{}")
                 yield ToolCall(tc.function.name, args)
                 try:
-                    result, error = await self.tools(tc.function.name, args), None
+                    result, error = await self.tools(tc.function.name, args, run_token=run_token), None
                 except Exception as e:
                     result, error = None, str(e)
                 yield ToolResult(tc.function.name, args, result, error)

@@ -108,7 +108,7 @@ class NamedRuntime(FakeRuntime):
         super().__init__()
         self.name, self.cfg = cfg.runtime, cfg
 
-    async def run(self, message, session_id=None):
+    async def run(self, message, session_id=None, *, run_token):
         yield Message(f"answered by {self.cfg.model}")
         yield Done(f"{self.cfg.model}-session", {})
 

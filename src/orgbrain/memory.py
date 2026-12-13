@@ -22,15 +22,17 @@ class MemoryStore:
         self.sessions = sessions
 
     async def propose(self, text: str, proposed_by: str | None = None, conversation_id: str | None = None,
-                      workspace_id: str = "redwood") -> int:
+                      workspace_id: str = "redwood", *, private_context: bool = False) -> int:
+        if private_context and not proposed_by:
+            raise ValueError("a private memory requires an owner")
         async with self.sessions.begin() as s:
             m = Memory(text=text.strip(), proposed_by=proposed_by, conversation_id=conversation_id,
-                       workspace_id=workspace_id)
+                       workspace_id=workspace_id, private_context=private_context)
             s.add(m)
             await s.flush()
             return m.id
 
-    async def list(self, status: str | None = None, workspace_id: str = "redwood") -> list[dict]:
+    async def list(self, status: str | None = None, workspace_id: str = "redwood", *, user_id: str | None = None) -> list[dict]:
         proposer, decider = aliased(User), aliased(User)
         # Legacy Redwood and Slack rows can still reference the directory.
         author, reviewer = aliased(Person), aliased(Person)
@@ -39,7 +41,7 @@ class MemoryStore:
              .outerjoin(decider, decider.id == Memory.decided_by)
              .outerjoin(author, and_(author.id == Memory.proposed_by, author.workspace_id == workspace_id))
              .outerjoin(reviewer, and_(reviewer.id == Memory.decided_by, reviewer.workspace_id == workspace_id))
-             .where(Memory.workspace_id == workspace_id)
+             .where(Memory.workspace_id == workspace_id, ~Memory.private_context | (Memory.proposed_by == user_id))
              .order_by(Memory.id.desc()))
         if status:
             q = q.where(Memory.status.in_([x.strip() for x in status.split(",") if x.strip()]))
@@ -59,23 +61,24 @@ class MemoryStore:
                 raise PermissionError(f"{user_id} is not an admin")
             m = await s.scalar(select(Memory).where(Memory.id == memory_id, Memory.workspace_id == workspace_id)
                                .with_for_update())
-            if m is None:
+            if m is None or (m.private_context and m.proposed_by != user_id):
                 raise LookupError(f"no memory {memory_id}")
             new = MOVES.get((m.status, action))
             if new is None:
                 raise ValueError(f"cannot {action} a {m.status} memory")
             m.status, m.decided_by, m.decided_at = new, user_id, datetime.now(UTC)
             doc_id = f"memory:{m.id}"
+            access = {"principals": [f"user:{m.proposed_by}"]} if m.private_context else {}
             proposer = await s.get(User, m.proposed_by) if m.proposed_by else None
             if not proposer and m.proposed_by:
                 proposer = await s.scalar(select(Person).where(Person.id == m.proposed_by, Person.workspace_id == workspace_id))
             if new == "approved":
                 who = proposer.name if proposer else (m.proposed_by or "a teammate")
                 content = f"{m.text}\n\nProposed by {who}, approved by {user.name} on {m.decided_at:%Y-%m-%d}."
-                enqueue(s, "upsert", doc_id, {"source": "memory", "title": f"Memory: {m.text[:80]}", "content": content},
-                        workspace_id=workspace_id)
+                enqueue(s, "upsert", doc_id, {"source": "memory", "title": f"Memory: {m.text[:80]}",
+                                              "content": content, **access}, workspace_id=workspace_id)
             elif new == "forgotten":
-                enqueue(s, "delete", doc_id, workspace_id=workspace_id)
+                enqueue(s, "delete", doc_id, access, workspace_id=workspace_id)
             await s.flush()
             return _row(m, proposer.name if proposer else None, user.name)
 

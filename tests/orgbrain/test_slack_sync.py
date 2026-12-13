@@ -41,6 +41,7 @@ async def test_messages_accumulate_into_one_thread_document():
         rows = (await s.execute(select(Outbox).order_by(Outbox.id))).scalars().all()
     assert [r.doc_id for r in rows] == [thread_doc_id("C1", "1.0")] * 2
     assert rows[-1].payload == {"source": "slack", "title": "eng-runtime",
+                                "workspace_id": "redwood", "principals": ["ws:redwood"],
                                 "content": "Maya Patel: p99 is up 3x since the driver rollout\nKevin Wu: rolling back the driver now"}
 
 
@@ -89,4 +90,5 @@ async def test_backfill_indexes_human_messages_once():
         rows = (await s.scalars(select(Outbox).where(Outbox.doc_id == thread_doc_id("C1", "1.0", "team"))
                                 .order_by(Outbox.id))).all()
         assert len(rows) == 2 and rows[-1].payload["workspace_id"] == "team"
+        assert rows[-1].payload["principals"] == ["ws:team"]
         assert rows[-1].payload["content"] == latest[thread_doc_id("C1", "1.0")]

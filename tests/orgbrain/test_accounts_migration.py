@@ -5,6 +5,21 @@ from alembic import command
 from alembic.config import Config
 
 
+def test_private_context_defaults_to_shared_for_existing_data(tmp_path):
+    db = tmp_path / "context.db"
+    config = Config("alembic.ini")
+    config.set_main_option("sqlalchemy.url", f"sqlite+aiosqlite:///{db.as_posix()}")
+    command.upgrade(config, "0006")
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO conversations (id, runtime) VALUES ('old', 'codex')")
+        conn.execute("INSERT INTO memories (text) VALUES ('remember')")
+    command.upgrade(config, "0007")
+    with sqlite3.connect(db) as conn:
+        for table in ("conversations", "memories"):
+            assert conn.execute(f"SELECT private_context FROM {table}").fetchone() == (0,)
+    command.downgrade(config, "0006")
+
+
 def test_accounts_backfill_and_downgrade(tmp_path):
     db = tmp_path / "accounts.db"
     config = Config("alembic.ini")

@@ -10,12 +10,14 @@ import argparse
 import asyncio
 import json
 import os
+import secrets
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 
+from anyio import CancelScope
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
@@ -24,7 +26,7 @@ from sse_starlette.sse import EventSourceResponse
 
 from orgbrain.accounts import register_accounts
 from orgbrain.answer import collect_hits, collect_people, finalize
-from orgbrain.auth import Admin, SignedIn, SlackCaller, TurnCaller
+from orgbrain.auth import Admin, SignedIn, SlackCaller, TurnCaller, token_hash
 from orgbrain.config import Settings
 from orgbrain.connectors.folder import sync_folder
 from orgbrain.db import ConnectorSource, ConversationStore
@@ -34,7 +36,28 @@ from orgbrain.memory import MemoryStore
 from orgbrain.people import PeopleStore
 from orgbrain.runtime.events import Done, Message, ToolCall, ToolResult
 from orgbrain.runtime_settings import RuntimeConfig, RuntimeSettings, build_runtime
-from orgbrain.uploads import document_in_workspace, save_uploads, sources_overview, upload_id, upload_root
+from orgbrain.scope import REDWOOD, Scope
+from orgbrain.uploads import document_is_current, save_uploads, sources_overview, upload_id, upload_root
+
+RUN_TIMEOUT = 900
+
+
+@asynccontextmanager
+async def run_token(redis, cid: str, scope: Scope, user_id: str | None, private_context: bool = False):
+    token = secrets.token_urlsafe(32)
+    key, conversation = f"run:{token}", f"conversation:{cid}"
+    async with redis.pipeline() as pipe:
+        pipe.set(key, json.dumps({"user_id": user_id, **asdict(scope)}), ex=RUN_TIMEOUT + 60)
+        pipe.set(f"private:{token}", int(private_context), ex=RUN_TIMEOUT + 60)
+        # Bind proposals to this run even before its first turn has been saved.
+        pipe.set(conversation, token_hash(token), ex=RUN_TIMEOUT + 60)
+        await pipe.execute()
+    try:
+        async with asyncio.timeout(RUN_TIMEOUT):
+            yield token
+    finally:
+        with CancelScope(shield=True):
+            await redis.delete(key, conversation, f"private:{token}")
 
 
 class AskRequest(BaseModel):
@@ -70,7 +93,7 @@ def create_app(runtime, store: ConversationStore, memories=None, people=None, ca
     @asynccontextmanager
     async def lifespan(_app):
         if docs is not None:
-            await asyncio.to_thread(docs.counts)
+            await asyncio.to_thread(docs.counts, REDWOOD)
         yield
 
     app = FastAPI(title="orgbrain", lifespan=lifespan)
@@ -103,10 +126,11 @@ def create_app(runtime, store: ConversationStore, memories=None, people=None, ca
 
     @app.get("/api/documents/{doc_id:path}")
     async def document(doc_id: str, caller: SignedIn):
-        if not await document_in_workspace(store.sessions, doc_id, caller.workspace_id):
-            return JSONResponse({"error": f"no document {doc_id}"}, status_code=404)
-        d = await asyncio.to_thread(docs.get, doc_id)
-        return d if d else JSONResponse({"error": f"no document {doc_id}"}, status_code=404)
+        scope = Scope.from_caller(caller)
+        if docs is not None and await document_is_current(store.sessions, doc_id, scope):
+            if doc := await asyncio.to_thread(docs.get, doc_id, scope=scope):
+                return doc
+        return JSONResponse({"error": f"no document {doc_id}"}, status_code=404)
 
     @app.get("/api/people")
     async def find_people(caller: SignedIn, q: str = "", k: int = 20):
@@ -119,7 +143,7 @@ def create_app(runtime, store: ConversationStore, memories=None, people=None, ca
 
     @app.get("/api/sources")
     async def sources(caller: SignedIn):
-        return await sources_overview(store.sessions, docs, caller.workspace_id)
+        return await sources_overview(store.sessions, docs, Scope.from_caller(caller))
 
     @app.post("/api/sources/uploads")
     async def upload(caller: SignedIn, files: list[UploadFile] = File(...)):
@@ -155,13 +179,18 @@ def create_app(runtime, store: ConversationStore, memories=None, people=None, ca
 
     @app.get("/api/memories")
     async def list_memories(caller: SignedIn, status: str | None = None):
-        return await memories.list(status, workspace_id=caller.workspace_id)
+        return await memories.list(status, workspace_id=caller.workspace_id, user_id=caller.user_id)
 
     @app.post("/api/memories")
     async def propose(req: ProposeRequest, caller: SignedIn):
-        if req.conversation_id is not None and not await store.owned(req.conversation_id, caller.user_id, caller.workspace_id):
-            raise HTTPException(404, "no conversation")
-        return {"id": await memories.propose(req.text, caller.user_id, req.conversation_id, workspace_id=caller.workspace_id)}
+        private_context = False
+        if req.conversation_id is not None:
+            conversation = await store.owned(req.conversation_id, caller.user_id, caller.workspace_id)
+            if not conversation:
+                raise HTTPException(404, "no conversation")
+            private_context = conversation.private_context
+        return {"id": await memories.propose(req.text, caller.user_id, req.conversation_id, workspace_id=caller.workspace_id,
+                                             private_context=private_context)}
 
     @app.post("/api/memories/{memory_id}/{action}")
     async def decide(memory_id: int, action: str, caller: TurnCaller):
@@ -187,14 +216,18 @@ def create_app(runtime, store: ConversationStore, memories=None, people=None, ca
     @app.post("/api/ask")
     async def ask(req: AskRequest, caller: TurnCaller):
         slack = isinstance(caller, SlackCaller)
+        scope = Scope.from_caller(caller)
+        # Participants in one Slack thread can have different private search histories.
+        cid = req.conversation_id or uuid.uuid4().hex
+        if slack:
+            cid = token_hash(json.dumps([scope.workspace_id, scope.principals, cid]))[:32]
         existing = None
         if req.conversation_id is not None:
-            existing = await store.owned(req.conversation_id, caller.user_id, caller.workspace_id, slack=slack)
+            existing = await store.owned(cid, caller.user_id, caller.workspace_id, slack=slack)
             if not existing and not slack:
                 raise HTTPException(404, "no conversation")
         if busy.locked():
             return JSONResponse({"error": "busy: one question at a time"}, status_code=409)
-        cid = req.conversation_id or uuid.uuid4().hex
         owner = existing.user_id if existing else caller.user_id
         person_id = caller.user_id if slack else caller.acting_as
         person = await people.get(person_id, workspace_id=caller.workspace_id) if person_id else None
@@ -203,7 +236,6 @@ def create_app(runtime, store: ConversationStore, memories=None, people=None, ca
             who = f"Teammate: {person['name']}, id {person_id}; "
         elif not slack:
             who = f"Teammate: {caller.name}, id {caller.user_id}; "
-        scope = json.dumps([caller.workspace_id, caller.user_id, person_id])
 
         async def stream():
             async with busy:
@@ -212,10 +244,19 @@ def create_app(runtime, store: ConversationStore, memories=None, people=None, ca
                     rt = await runtimes.runtime(caller.workspace_id) if runtimes is not None else runtime
                     use_cache = cache is not None and embed is not None and req.conversation_id is None and req.cache
                     qvec = await asyncio.to_thread(embed, req.message) if use_cache else None
-                    if qvec is not None and not req.rerun and (hit := await cache.get(qvec, scope=scope)):
+                    hit = None
+                    if qvec is not None and not req.rerun:
+                        hit = await cache.get(qvec, scope=scope, acting_as=person_id)
+                    if hit and docs is not None:
+                        # A permission change may race a cache write from a run that started before it.
+                        ids = hit.get("doc_ids", [citation["doc_id"] for citation in hit["citations"]])
+                        if await asyncio.to_thread(docs.has, ids, scope=scope) != set(ids):
+                            hit = None
+                    if hit:
                         answer = {k: hit[k] for k in ("text", "citations")}
                         await store.save_turn(cid, rt.name, None, req.message, answer["text"], answer["citations"],
-                                              user_id=owner, workspace_id=caller.workspace_id)
+                                              user_id=owner, workspace_id=caller.workspace_id,
+                                              private_context=hit.get("private_context", True))
                         yield {"event": "answer", "data": json.dumps({**answer, "conversation_id": cid, "from_cache": True})}
                         yield {"event": "done", "data": json.dumps({"seconds": round(time.perf_counter() - start, 2), "from_cache": True})}
                         return
@@ -225,34 +266,40 @@ def create_app(runtime, store: ConversationStore, memories=None, people=None, ca
                         earlier = "\n".join(f"{m['role']}: {m['text']}" for m in msgs)
                         message = f"Earlier in this conversation:\n{earlier}\n\n{message}"
                     message = f"({who}conversation {cid})\n\n{message}"
-                    # The MCP tool can propose a memory before the first turn has been saved.
-                    await redis.set(f"conversation:{cid}", json.dumps([caller.workspace_id, caller.user_id]), ex=3600)
-                    async for ev in rt.run(message, prior):
-                        if isinstance(ev, ToolCall):
-                            yield {"event": "step", "data": json.dumps({"kind": "tool_call", "tool": ev.tool, "arguments": ev.arguments})}
-                        elif isinstance(ev, ToolResult):
-                            if ev.result:
-                                results.append(ev.result)
-                            count = len(ev.result["results"]) if ev.result and "results" in ev.result else None
-                            step = {"kind": "tool_result", "tool": ev.tool, "count": count, "error": ev.error}
-                            if ev.tool == "propose_memory" and ev.result and "id" in ev.result:
-                                step["memory_id"] = ev.result["id"]
-                            yield {"event": "step", "data": json.dumps(step)}
-                        elif isinstance(ev, Message):
-                            text = ev.text
-                            yield {"event": "message", "data": json.dumps({"text": ev.text})}
-                        elif isinstance(ev, Done):
-                            answer = asdict(finalize(text, collect_hits(results), collect_people(results)))
-                            await store.save_turn(cid, rt.name, ev.session_id, req.message, answer["text"],
-                                                  answer["citations"], user_id=owner, workspace_id=caller.workspace_id)
-                            if qvec is not None:
-                                await cache.put(req.message, qvec, answer, scope=scope)
-                            yield {"event": "answer", "data": json.dumps({**answer, "conversation_id": cid})}
-                            yield {"event": "done", "data": json.dumps({"seconds": round(time.perf_counter() - start, 2), "usage": ev.usage})}
+                    private_context = bool(existing and existing.private_context)
+                    async with run_token(redis, cid, scope, caller.user_id, private_context) as token, \
+                            aclosing(rt.run(message, prior, run_token=token)) as events:
+                        async for ev in events:
+                            if isinstance(ev, ToolCall):
+                                yield {"event": "step", "data": json.dumps({"kind": "tool_call", "tool": ev.tool, "arguments": ev.arguments})}
+                            elif isinstance(ev, ToolResult):
+                                if ev.result:
+                                    results.append(ev.result)
+                                count = len(ev.result["results"]) if ev.result and "results" in ev.result else None
+                                step = {"kind": "tool_result", "tool": ev.tool, "count": count, "error": ev.error}
+                                if ev.tool == "propose_memory" and ev.result and "id" in ev.result:
+                                    step["memory_id"] = ev.result["id"]
+                                yield {"event": "step", "data": json.dumps(step)}
+                            elif isinstance(ev, Message):
+                                text = ev.text
+                                yield {"event": "message", "data": json.dumps({"text": ev.text})}
+                            elif isinstance(ev, Done):
+                                hits = collect_hits(results)
+                                answer = asdict(finalize(text, hits, collect_people(results)))
+                                private_context = await redis.get(f"private:{token}") not in (b"0", "0")
+                                await store.save_turn(cid, rt.name, ev.session_id, req.message, answer["text"],
+                                                      answer["citations"], user_id=owner, workspace_id=caller.workspace_id,
+                                                      private_context=private_context)
+                                if qvec is not None:
+                                    cached = {**answer, "doc_ids": [hit["doc_id"] for hit in hits.values()],
+                                              "private_context": private_context}
+                                    await cache.put(req.message, qvec, cached, scope=scope, acting_as=person_id)
+                                yield {"event": "answer", "data": json.dumps({**answer, "conversation_id": cid})}
+                                yield {"event": "done", "data": json.dumps({"seconds": round(time.perf_counter() - start, 2), "usage": ev.usage})}
+                except TimeoutError:
+                    yield {"event": "error", "data": json.dumps({"message": "answer timed out"})}
                 except Exception as e:
                     yield {"event": "error", "data": json.dumps({"message": str(e)})}
-                finally:
-                    await redis.delete(f"conversation:{cid}")
 
         # no-transform: proxies that compress (Next's rewrite does) must not gzip the stream, gzip buffers it.
         return EventSourceResponse(stream(), headers={"Cache-Control": "no-store, no-transform"})

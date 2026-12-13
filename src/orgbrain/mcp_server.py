@@ -8,6 +8,7 @@ API-key runtime, any MCP client) reuses them. Calls are serialized: the GPU mode
 """
 
 import argparse
+import asyncio
 import json
 import logging
 import sys
@@ -16,11 +17,13 @@ from concurrent.futures import Future
 from pathlib import Path
 from typing import Any
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from entsearch.data import ROOT
+from orgbrain.auth import token_hash
 from orgbrain.config import Settings
+from orgbrain.scope import Scope
 from orgbrain.search import LocalSearch, SearchBackend
 from orgbrain.sources import Source
 from orgbrain.tools import lookup_tool, read_doc_tool, search_tool
@@ -43,73 +46,110 @@ def structured(result: Any) -> dict:
 
 def build_server(load: "Future[SearchBackend]", app=None) -> MCPServer:
     server = MCPServer("orgbrain", instructions=INSTRUCTIONS)
-    lock = threading.Lock()
+    lock = asyncio.Lock()
 
-    def backend() -> SearchBackend:
+    async def resolve(ctx: Context) -> tuple[Scope, str | None, str]:
+        unauthorized = ToolError("a valid run token is required")
         try:
-            return load.result()
+            headers = ctx.headers or {}
+        except ValueError:
+            raise unauthorized from None
+        scheme, _, token = headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not token or app is None or app.redis is None:
+            raise unauthorized
+        data = await app.redis.get(f"run:{token}")
+        if not data:
+            raise unauthorized
+        try:
+            run = json.loads(data)
+            scope = Scope.from_payload(run)
+            return scope, run["user_id"], token
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise unauthorized from None
+
+    async def document_result(token: str, result: dict) -> dict:
+        # A free-text proposal can draw on any result the agent has already seen.
+        rows = result.get("results", [result])
+        restricted = [row.pop("restricted", False) for row in rows]
+        if any(restricted):
+            # Only API runs with an active conversation can make proposals. Never recreate expired state.
+            await app.redis.set(f"private:{token}", 1, xx=True, keepttl=True)
+        return result
+
+    async def backend() -> SearchBackend:
+        try:
+            return await asyncio.shield(asyncio.wrap_future(load))
         except Exception as e:
             raise ToolError(f"search index failed to load: {e}") from e
 
     @server.tool(structured_output=True)
-    def search(query: str, sources: list[Source] | None = None, k: int = 10, offset: int = 0) -> dict[str, Any]:
+    async def search(ctx: Context, query: str, sources: list[Source] | None = None, k: int = 10,
+                     offset: int = 0) -> dict[str, Any]:
         """Search the company's documents by meaning and keywords. Returns k (1 to 20) results with ref, doc_id,
         source, title and snippet, starting at offset (page deeper with offset=10, 20, ... up to 100). Pass sources
         only when the question clearly points at one kind of system; approved memories are always included. If
         filtered results look unrelated, search again without the filter. Cite results as [ref]."""
-        with lock:
+        scope, _, token = await resolve(ctx)
+        async with lock:
             try:
-                return search_tool(backend(), query, [s.value for s in sources] if sources else None, k, offset)
+                filters = [s.value for s in sources] if sources else None
+                result = await asyncio.to_thread(search_tool, await backend(), query, filters, k, offset, scope=scope)
+                return await document_result(token, result)
             except ValueError as e:
                 raise ToolError(str(e)) from e
 
     @server.tool(structured_output=True)
-    def lookup(phrase: str, sources: list[Source] | None = None, k: int = 10) -> dict[str, Any]:
+    async def lookup(ctx: Context, phrase: str, sources: list[Source] | None = None, k: int = 10) -> dict[str, Any]:
         """Documents whose title or text contains this exact phrase (case-insensitive): a ticket key, a metric or
         config name, a customer, a person, a date as written. Use it for specifics that search ranks poorly, and to
         check which documents mention a name. Snippets show the phrase in context. Cite results as [ref]."""
+        scope, _, token = await resolve(ctx)
         try:
-            return lookup_tool(backend(), phrase, [s.value for s in sources] if sources else None, k)
+            filters = [s.value for s in sources] if sources else None
+            result = await asyncio.to_thread(lookup_tool, await backend(), phrase, filters, k, scope=scope)
+            return await document_result(token, result)
         except (ValueError, NotImplementedError) as e:
             raise ToolError(str(e)) from e
 
     @server.tool(structured_output=True)
-    def read_doc(doc_id: str, offset: int = 0) -> dict[str, Any]:
+    async def read_doc(ctx: Context, doc_id: str, offset: int = 0) -> dict[str, Any]:
         """Text of one document by doc_id, 12,000 characters at a time. If next_offset is set, the document goes on:
         call again with offset=next_offset to read the rest."""
+        scope, _, token = await resolve(ctx)
         try:
-            return read_doc_tool(backend(), doc_id, offset)
+            result = await asyncio.to_thread(read_doc_tool, await backend(), doc_id, offset, scope=scope)
+            return await document_result(token, result)
         except (LookupError, ValueError) as e:
             raise ToolError(str(e)) from e
 
     if app is not None:
         @server.tool(structured_output=True)
-        async def propose_memory(fact: str, proposed_by: str | None = None,
-                                 conversation_id: str | None = None) -> dict[str, Any]:
+        async def propose_memory(ctx: Context, fact: str, conversation_id: str) -> dict[str, Any]:
             """Propose a fact, decision or convention the company should keep knowing. An admin reviews it before it
             becomes searchable as source `memory`. Always pass the conversation_id from the conversation line."""
+            scope, user_id, token = await resolve(ctx)
             if not fact.strip():
                 raise ToolError("fact is empty")
             if conversation_id and len(conversation_id) > 32:
                 raise ToolError("conversation_id is the 32-character id from the conversation line")
-            if app.redis is not None:
-                context = await app.redis.get(f"conversation:{conversation_id}") if conversation_id else None
-                if not context:
-                    raise ToolError("an active conversation is required")
-                workspace_id, proposed_by = json.loads(context)
-                mid = await app.memories.propose(fact, proposed_by, conversation_id, workspace_id=workspace_id)
-            else:
-                mid = await app.memories.propose(fact, proposed_by, conversation_id)
+            context, private = await app.redis.mget(f"conversation:{conversation_id}", f"private:{token}")
+            digest = token_hash(token)
+            if context not in (digest, digest.encode()) or private is None:
+                raise ToolError("an active conversation is required")
+            mid = await app.memories.propose(fact, user_id, conversation_id, workspace_id=scope.workspace_id,
+                                             private_context=private not in (b"0", "0"))
             return {"id": mid, "status": "pending", "note": "An admin reviews it on the Memory page before it is searchable."}
 
         @server.tool(structured_output=True)
-        async def find_people(query: str, k: int = 10) -> dict[str, Any]:
+        async def find_people(ctx: Context, query: str, k: int = 10) -> dict[str, Any]:
             """Find colleagues by name, role, team or topic ("who handles renewals", "Maya", "SRE"). Returns name, email,
             role, team, topics and where they show up. Roles and topics are inferred from the record, so say so when it
             matters."""
+            scope, _, _ = await resolve(ctx)
             if app.people is None:
                 raise ToolError("people directory is not configured")
-            return {"query": query, "results": await app.people.find(query, max(1, min(k, 20)))}
+            results = await app.people.find(query, max(1, min(k, 20)), workspace_id=scope.workspace_id)
+            return {"query": query, "results": results}
 
     return server
 

@@ -14,8 +14,9 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 )
 
-func upsertPayload(kind string, doc RawDoc) map[string]string {
-	return map[string]string{"source": kind, "title": doc.Title, "content": doc.Body}
+func upsertPayload(job lease, doc RawDoc) map[string]any {
+	return map[string]any{"source": job.kind, "title": doc.Title, "content": doc.Body,
+		"workspace_id": job.workspace, "principals": doc.Principals}
 }
 
 // Access fields are hashed too: a doc that only changes who can see it must still be rewritten and reindexed.
@@ -145,7 +146,7 @@ func (job lease) apply(ctx context.Context, tx pgx.Tx, item change, hashes map[s
         )
         INSERT INTO outbox(kind,doc_id,payload) SELECT 'upsert', id, $14 FROM changed`,
 		id, job.workspace, job.id, job.kind, doc.ExternalID, doc.Title, doc.Body, doc.URL, doc.Author, doc.UpdatedAt,
-		hash, doc.Visibility, doc.Principals, upsertPayload(job.kind, doc))
+		hash, doc.Visibility, doc.Principals, upsertPayload(job, doc))
 	return "upserted", err
 }
 

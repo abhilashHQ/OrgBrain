@@ -40,7 +40,7 @@ async def test_only_admins_decide_and_approval_indexes_the_memory():
         rows = [(o.kind, o.doc_id, o.payload) for o in (await s.execute(select(Outbox).order_by(Outbox.id))).scalars()]
     assert rows[0][:2] == ("upsert", f"memory:{mid}") and rows[0][2]["source"] == "memory"
     assert rows[0][2]["content"].startswith("Deploy freeze starts Dec 15\n\nProposed by Sam Ortiz, approved by Maria Lopez")
-    assert rows[1] == ("delete", f"memory:{mid}", {})
+    assert rows[1] == ("delete", f"memory:{mid}", {"workspace_id": "redwood", "principals": ["ws:redwood"]})
 
 
 @pytest.mark.anyio

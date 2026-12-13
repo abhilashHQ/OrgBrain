@@ -17,7 +17,7 @@ import httpx
 from entsearch.data import ROOT
 from orgbrain.config import Settings
 from orgbrain.connectors.folder import run as folder_run
-from orgbrain.demo_index import DEFAULT_REPO
+from orgbrain.demo_index import DEFAULT_REPO, demo_scope
 
 COLLECTIONS = ("documents", "chunks")
 
@@ -31,6 +31,7 @@ def parser() -> argparse.ArgumentParser:
     d.add_argument("--dir", type=Path, default=ROOT / "data/demo", help="where the download goes")
     d.add_argument("--force", action="store_true", help="replace an index that's already loaded")
     d.add_argument("--keep-download", action="store_true", help="keep the downloaded files afterwards")
+    sub.add_parser("demo-scope", help="assign missing permissions on the Redwood Qdrant index")
     c = sub.add_parser("connect", help="add a source")
     kinds = c.add_subparsers(dest="kind", required=True)
     f = kinds.add_parser("folder")
@@ -137,6 +138,9 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings.from_env()
     if a.cmd == "demo":
         return demo(a, settings)
+    if a.cmd == "demo-scope":
+        demo_scope(settings.qdrant_url)
+        return 0
     if a.cmd == "connect":
         asyncio.run(folder_run(settings.database_url, a.path, a.name, a.watch))
         return 0

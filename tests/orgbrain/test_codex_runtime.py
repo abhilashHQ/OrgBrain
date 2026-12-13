@@ -47,7 +47,7 @@ def run_fake(tmp_path, message, session_id):
     rt = CodexRuntime(cfg, instructions="RULES")
 
     async def collect():
-        return [e async for e in rt.run(message, session_id)]
+        return [e async for e in rt.run(message, session_id, run_token="test-secret")]
 
     return anyio.run(collect), json.loads(record.read_text())
 
@@ -57,6 +57,8 @@ def test_run_streams_events_and_returns_session(tmp_path):
     assert [type(e) for e in events] == [ToolCall, ToolResult, Message, Done]
     assert events[1].result == {"results": [{"ref": "a1b2c3"}]}
     assert events[-1] == Done("thread-123", {"input_tokens": 100, "cached_input_tokens": 50, "output_tokens": 5})
+    assert 'mcp_servers.orgbrain.bearer_token_env_var="ORGBRAIN_RUN_TOKEN"' in rec["argv"]
+    assert rec["token"] == "test-secret" and "test-secret" not in str(rec["argv"]) + rec["stdin"]
     assert rec["stdin"].startswith("RULES") and "how do I roll back?" in rec["stdin"]
 
 

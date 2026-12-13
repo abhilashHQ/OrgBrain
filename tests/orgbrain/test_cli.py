@@ -39,6 +39,14 @@ def test_demo_arguments():
     assert d.repo == cli.DEFAULT_REPO and d.revision is None and not d.force and not d.keep_download
 
 
+def test_demo_scope(monkeypatch):
+    calls = []
+    monkeypatch.setenv("ORGBRAIN_QDRANT_URL", "http://q.test")
+    monkeypatch.setattr(cli, "demo_scope", calls.append)
+    assert cli.main(["demo-scope"]) == 0
+    assert calls == ["http://q.test"]
+
+
 def test_connect_folder_delegates(monkeypatch):
     calls = []
 

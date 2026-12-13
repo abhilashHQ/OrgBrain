@@ -5,6 +5,7 @@ The CLI runs the agent loop on the user's ChatGPT plan. The conversation continu
 
 import asyncio
 import json
+import os
 import shutil
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -28,6 +29,7 @@ def build_argv(cfg: CodexConfig, session_id: str | None) -> list[str]:
             "-c", f'model_reasoning_effort="{cfg.effort}"']
     if cfg.mcp_url:
         argv += ["-c", f'mcp_servers.orgbrain.url="{cfg.mcp_url}"',
+                 "-c", 'mcp_servers.orgbrain.bearer_token_env_var="ORGBRAIN_RUN_TOKEN"',
                  "-c", 'mcp_servers.orgbrain.default_tools_approval_mode="approve"']
     return argv + (["resume", session_id] if session_id else []) + ["-"]
 
@@ -63,7 +65,13 @@ class CodexRuntime:
     def __init__(self, cfg: CodexConfig, instructions: str):
         self.cfg, self.instructions = cfg, instructions
 
-    async def run(self, message: str, session_id: str | None = None) -> AsyncIterator[Event]:
+    async def run(self, message: str, session_id: str | None = None, *, run_token: str | None = None) -> AsyncIterator[Event]:
+        env = os.environ.copy()
+        env.pop("ORGBRAIN_RUN_TOKEN", None)
+        if self.cfg.mcp_url:
+            if not run_token:
+                raise ValueError("MCP requires a run token")
+            env["ORGBRAIN_RUN_TOKEN"] = run_token
         prompt = message if session_id else f"{self.instructions}\n\n## Message from your teammate\n{message}"
         cwd = self.cfg.workdir
         if cwd is not None:
@@ -71,22 +79,27 @@ class CodexRuntime:
         # Raised stream limit: a tool result line can carry 20 snippets or a 12K-char document.
         proc = await asyncio.create_subprocess_exec(
             *build_argv(self.cfg, session_id), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE, cwd=cwd, limit=16 * 1024 * 1024,
+            stderr=asyncio.subprocess.PIPE, cwd=cwd, env=env, limit=16 * 1024 * 1024,
         )
-        proc.stdin.write(prompt.encode())
-        await proc.stdin.drain()
-        proc.stdin.close()
-        sid, finished = session_id, False
-        async for raw in proc.stdout:
-            for ev in parse_line(raw.decode(errors="replace")):
-                if isinstance(ev, Session):
-                    sid = ev.session_id
-                elif isinstance(ev, Done):
-                    finished = True
-                    yield Done(sid, ev.usage)
-                else:
-                    yield ev
-        err = (await proc.stderr.read()).decode(errors="replace")
-        await proc.wait()
+        try:
+            proc.stdin.write(prompt.encode())
+            await proc.stdin.drain()
+            proc.stdin.close()
+            sid, finished = session_id, False
+            async for raw in proc.stdout:
+                for ev in parse_line(raw.decode(errors="replace")):
+                    if isinstance(ev, Session):
+                        sid = ev.session_id
+                    elif isinstance(ev, Done):
+                        finished = True
+                        yield Done(sid, ev.usage)
+                    else:
+                        yield ev
+            err = (await proc.stderr.read()).decode(errors="replace")
+            await proc.wait()
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
         if not finished:
             raise RuntimeError(f"codex exited with code {proc.returncode} before finishing the turn: {err[-1000:]}")

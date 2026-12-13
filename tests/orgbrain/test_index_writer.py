@@ -7,6 +7,7 @@ from qdrant_client import QdrantClient
 from orgbrain.fts import PhraseIndex, build
 from orgbrain.index_writer import IndexWriter, NewDoc
 from orgbrain.qdrant_store import CHUNKS, QdrantSearch, ensure_collections
+from orgbrain.scope import REDWOOD
 
 
 class FakeModels:
@@ -42,22 +43,22 @@ def test_upsert_makes_a_doc_searchable_everywhere_and_delete_removes_it(stores):
     client, docstore, fts, live = stores
     redwood = digest(docstore, fts)
     w = IndexWriter(client, FakeModels(), avgdl=10.0, live=live)
-    vec = w.upsert(NewDoc("file:notes:freeze.md", "files", "freeze.md", "The deploy freeze starts December 15."))
+    vec = w.upsert(NewDoc("file:notes:freeze.md", "files", "freeze.md", "The deploy freeze starts December 15.", "redwood", ["ws:redwood"]))
     assert vec == [1.0, 0.0, 0.0, 0.0]
     search = QdrantSearch(client, FakeModels(), phrases=PhraseIndex(fts, docstore, live))
-    assert [h.doc_id for h in search.search("deploy freeze", None, 5)] == ["file:notes:freeze.md"]
-    assert [h.doc_id for h in search.lookup("December 15", None, 5)] == ["file:notes:freeze.md"]
-    assert {h.doc_id for h in search.lookup("deploy freeze", None, 5)} == {"rw1", "file:notes:freeze.md"}
-    assert [h.doc_id for h in search.lookup("deploy freeze", ["files"], 5)] == ["file:notes:freeze.md"]
-    assert [h.doc_id for h in search.lookup("deploy freeze", None, 1)] == ["file:notes:freeze.md"]
-    assert search.read_doc("file:notes:freeze.md").content.startswith("The deploy freeze")
+    assert [h.doc_id for h in search.search("deploy freeze", None, 5, scope=REDWOOD)] == ["file:notes:freeze.md"]
+    assert [h.doc_id for h in search.lookup("December 15", None, 5, scope=REDWOOD)] == ["file:notes:freeze.md"]
+    assert {h.doc_id for h in search.lookup("deploy freeze", None, 5, scope=REDWOOD)} == {"rw1", "file:notes:freeze.md"}
+    assert [h.doc_id for h in search.lookup("deploy freeze", ["files"], 5, scope=REDWOOD)] == ["file:notes:freeze.md"]
+    assert [h.doc_id for h in search.lookup("deploy freeze", None, 1, scope=REDWOOD)] == ["file:notes:freeze.md"]
+    assert search.read_doc("file:notes:freeze.md", scope=REDWOOD).content.startswith("The deploy freeze")
 
-    w.upsert(NewDoc("file:notes:freeze.md", "files", "freeze.md", "The deploy freeze moved to January 5."))
-    assert search.lookup("December 15", None, 5) == []
-    assert [h.doc_id for h in search.lookup("January 5", None, 5)] == ["file:notes:freeze.md"]
+    w.upsert(NewDoc("file:notes:freeze.md", "files", "freeze.md", "The deploy freeze moved to January 5.", "redwood", ["ws:redwood"]))
+    assert search.lookup("December 15", None, 5, scope=REDWOOD) == []
+    assert [h.doc_id for h in search.lookup("January 5", None, 5, scope=REDWOOD)] == ["file:notes:freeze.md"]
 
-    assert w.delete("file:notes:freeze.md") == [1.0, 0.0, 0.0, 0.0]
-    assert search.search("deploy freeze", None, 5) == [] and search.lookup("January", None, 5) == []
-    assert [h.doc_id for h in search.lookup("deploy freeze", None, 5)] == ["rw1"]
-    assert client.count(CHUNKS).count == 0 and w.delete("file:notes:freeze.md") is None
+    assert w.delete("file:notes:freeze.md", scope=REDWOOD) == [1.0, 0.0, 0.0, 0.0]
+    assert search.search("deploy freeze", None, 5, scope=REDWOOD) == [] and search.lookup("January", None, 5, scope=REDWOOD) == []
+    assert [h.doc_id for h in search.lookup("deploy freeze", None, 5, scope=REDWOOD)] == ["rw1"]
+    assert client.count(CHUNKS).count == 0 and w.delete("file:notes:freeze.md", scope=REDWOOD) is None
     assert digest(docstore, fts) == redwood

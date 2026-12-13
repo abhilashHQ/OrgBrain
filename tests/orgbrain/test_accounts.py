@@ -308,13 +308,13 @@ async def test_mcp_proposal_uses_the_active_slack_or_browser_caller():
 
     from orgbrain.mcp_server import build_server
     from orgbrain.memory import AppStores, MemoryStore
-    from test_mcp_server import FakeBackend
+    from test_mcp_server import FakeBackend, context
 
     class Propose(FakeRuntime):
-        async def run(self, message, session_id=None):
+        async def run(self, message, session_id=None, *, run_token):
             cid = re.search(r"conversation (\w+)\)", message)[1]
-            await server.call_tool("propose_memory", {"fact": "New fact", "conversation_id": cid, "proposed_by": "fake"})
-            async for event in super().run(message, session_id):
+            await server.call_tool("propose_memory", {"fact": "New fact", "conversation_id": cid}, context(run_token))
+            async for event in super().run(message, session_id, run_token=run_token):
                 yield event
 
     app, store = await app_for(Propose(), setup=False)

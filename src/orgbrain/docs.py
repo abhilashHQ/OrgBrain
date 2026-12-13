@@ -3,7 +3,8 @@
 import sqlite3
 from pathlib import Path
 
-from orgbrain.fts import ensure_live
+from orgbrain.fts import VISIBLE, ensure_live, visibility_args
+from orgbrain.scope import Scope
 
 
 class DocReader:
@@ -21,36 +22,38 @@ class DocReader:
                                             check_same_thread=False)
         return self._redwood
 
-    def get(self, doc_id: str) -> dict | None:
-        for con in (self.live, self.redwood):
-            if con is None:
-                continue
-            row = con.execute("SELECT doc_id, source_type, title, content FROM docs WHERE doc_id = ?", (doc_id,)).fetchone()
-            if row:
-                return dict(zip(("doc_id", "source", "title", "content"), row))
-        return None
+    def get(self, doc_id: str, *, scope: Scope) -> dict | None:
+        sql = "SELECT doc_id, source_type, title, content FROM docs d WHERE doc_id = ?"
+        row = self.live.execute(f"{sql} AND {VISIBLE}", (doc_id, *visibility_args(scope))).fetchone()
+        if not row and scope.sees_redwood and self.redwood is not None:
+            row = self.redwood.execute(sql, (doc_id,)).fetchone()
+        return dict(zip(("doc_id", "source", "title", "content"), row)) if row else None
 
-    def has(self, doc_ids: list[str]) -> set[str]:
+    def has(self, doc_ids: list[str], *, scope: Scope) -> set[str]:
         out = set()
         for i in range(0, len(doc_ids), 500):
             batch = doc_ids[i:i + 500]
-            q = f"SELECT doc_id FROM docs WHERE doc_id IN ({','.join('?' * len(batch))})"
-            out |= {r[0] for r in self.live.execute(q, batch)}
+            q = f"SELECT doc_id FROM docs d WHERE doc_id IN ({','.join('?' * len(batch))})"
+            out |= {r[0] for r in self.live.execute(f"{q} AND {VISIBLE}", (*batch, *visibility_args(scope)))}
+            if scope.sees_redwood and self.redwood is not None:
+                out |= {r[0] for r in self.redwood.execute(q, batch)}
         return out
 
-    def counts(self, live_ids: set[str] | None = None, include_redwood: bool = True) -> dict[str, int]:
-        if self._redwood_counts is None and self.redwood is not None:
+    def counts(self, scope: Scope, live_ids: set[str] | None = None) -> dict[str, int]:
+        if scope.sees_redwood and self._redwood_counts is None and self.redwood is not None:
             self._redwood_counts = dict(self.redwood.execute(
                 "SELECT source_type, count(*) FROM docs GROUP BY source_type").fetchall())
-        out = dict(self._redwood_counts or {}) if include_redwood else {}
-        rows = self.live.execute("SELECT doc_id, source_type FROM docs").fetchall()
+        out = dict(self._redwood_counts or {}) if scope.sees_redwood else {}
+        rows = self.live.execute(f"SELECT doc_id, source_type FROM docs d WHERE {VISIBLE}", visibility_args(scope)).fetchall()
         for i in range(0, len(rows), 500):
             batch = rows[i:i + 500]
             in_redwood = set()
-            if include_redwood and self.redwood is not None:
+            if scope.sees_redwood and self.redwood is not None:
                 q = f"SELECT doc_id FROM docs WHERE doc_id IN ({','.join('?' * len(batch))})"
                 in_redwood = {r[0] for r in self.redwood.execute(q, [d for d, _ in batch])}
             for doc_id, src in batch:
-                if doc_id not in in_redwood and (live_ids is None or doc_id in live_ids):
+                if live_ids is not None and doc_id.startswith(("file:", "slack-live:", "memory:")) and doc_id not in live_ids:
+                    continue
+                if doc_id not in in_redwood:
                     out[src] = out.get(src, 0) + 1
         return out

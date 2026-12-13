@@ -34,28 +34,28 @@ class FakeClient:
 
 def collect(rt, message, session=None):
     async def go():
-        return [e async for e in rt.run(message, session)]
+        return [e async for e in rt.run(message, session, run_token="run-test")]
     return anyio.run(go)
 
 
 def test_tool_loop_then_answer():
     calls = []
 
-    async def tools(name, arguments):
-        calls.append((name, arguments))
+    async def tools(name, arguments, *, run_token):
+        calls.append((name, arguments, run_token))
         return {"results": [{"ref": "a1b2c3"}]}
 
     client = FakeClient([reply(tool="search", args={"query": "rollback"}), reply(content="Pin it [a1b2c3].")])
     events = collect(ApiRuntime(client, "m", tools, "RULES"), "how?")
     assert [type(e) for e in events] == [ToolCall, ToolResult, Message, Done]
-    assert calls == [("search", {"query": "rollback"})]
+    assert calls == [("search", {"query": "rollback"}, "run-test")]
     assert events[2] == Message("Pin it [a1b2c3].") and events[3].usage == {"input_tokens": 20, "output_tokens": 4}
     assert client.sent[0][0] == {"role": "system", "content": "RULES"}
     assert client.sent[1][-1]["role"] == "tool" and "a1b2c3" in client.sent[1][-1]["content"]
 
 
 def test_tool_error_is_reported_to_model_and_caller():
-    async def tools(name, arguments):
+    async def tools(name, arguments, *, run_token):
         raise RuntimeError("index not loaded")
 
     client = FakeClient([reply(tool="search", args={"query": "x"}), reply(content="Sorry.")])
@@ -65,7 +65,7 @@ def test_tool_error_is_reported_to_model_and_caller():
 
 
 def test_session_keeps_history():
-    async def tools(name, arguments):
+    async def tools(name, arguments, *, run_token):
         return {}
 
     client = FakeClient([reply(content="first"), reply(content="second")])
@@ -76,7 +76,7 @@ def test_session_keeps_history():
 
 
 def test_step_limit_ends_the_turn():
-    async def tools(name, arguments):
+    async def tools(name, arguments, *, run_token):
         return {}
 
     client = FakeClient([reply(tool="search", args={"query": "x"})] * 3)

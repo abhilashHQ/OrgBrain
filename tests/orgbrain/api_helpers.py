@@ -19,7 +19,7 @@ class FakeRuntime:
     def __init__(self):
         self.sessions = []
 
-    async def run(self, message, session_id=None):
+    async def run(self, message, session_id=None, *, run_token):
         self.sessions.append(session_id)
         yield ToolCall("search", {"query": message})
         yield ToolResult("search", {"query": message}, {"results": [HIT]}, None)

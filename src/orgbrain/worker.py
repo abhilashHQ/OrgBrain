@@ -13,8 +13,9 @@ from redis.asyncio import Redis
 from redis.exceptions import ResponseError
 from sqlalchemy import func, select
 
-from orgbrain.db import Outbox
+from orgbrain.db import Document, Outbox
 from orgbrain.index_writer import IndexWriter, NewDoc
+from orgbrain.scope import Scope
 
 STREAM, GROUP = "orgbrain:ingest", "workers"
 DEAD, ATTEMPTS, MAX_ATTEMPTS = "orgbrain:ingest:dead", "orgbrain:ingest:attempts", 3
@@ -43,7 +44,14 @@ async def relay_once(sessions, redis: Redis, batch: int = 100) -> int:
     async with sessions.begin() as s:
         rows = (await s.execute(select(Outbox).where(Outbox.published_at.is_(None)).order_by(Outbox.id).limit(batch))).scalars().all()
         for r in rows:
-            await redis.xadd(STREAM, {"outbox_id": r.id, "kind": r.kind, "doc_id": r.doc_id, "payload": json.dumps(r.payload)})
+            payload = r.payload
+            # syncd tombstones carry only an id. The document remains in Postgres after deletion.
+            if r.kind == "delete" and not payload:
+                row = (await s.execute(select(Document.workspace_id, Document.principals)
+                                       .where(Document.id == r.doc_id))).one_or_none()
+                if row:
+                    payload = {"workspace_id": row.workspace_id, "principals": row.principals}
+            await redis.xadd(STREAM, {"outbox_id": r.id, "kind": r.kind, "doc_id": r.doc_id, "payload": json.dumps(payload)})
             r.published_at = func.now()
     return len(rows)
 
@@ -56,11 +64,13 @@ async def ensure_group(redis: Redis) -> None:
             raise
 
 
-def _apply(writer: IndexWriter, fields: dict) -> list[float] | None:
-    if fields["kind"] == "delete":
-        return writer.delete(fields["doc_id"])
+def _apply(writer: IndexWriter, fields: dict) -> tuple[Scope, list[float] | None]:
     p = json.loads(fields["payload"])
-    return writer.upsert(NewDoc(fields["doc_id"], p["source"], p["title"], p["content"]))
+    scope = Scope.from_payload(p)
+    if fields["kind"] == "delete":
+        return scope, writer.delete(fields["doc_id"], scope)
+    doc = NewDoc(fields["doc_id"], p["source"], p["title"], p["content"], scope.workspace_id, list(scope.principals))
+    return scope, writer.upsert(doc)
 
 
 async def consume_once(redis: Redis, writer, on_indexed=None, consumer: str = "worker-1", block_ms: int = 5000) -> int:
@@ -73,9 +83,9 @@ async def consume_once(redis: Redis, writer, on_indexed=None, consumer: str = "w
         for _, entries in resp or []:
             for entry_id, fields in entries:
                 try:
-                    vec = await asyncio.to_thread(_apply, writer, fields)
+                    scope, vec = await asyncio.to_thread(_apply, writer, fields)
                     if on_indexed:
-                        await on_indexed(fields["doc_id"], vec)
+                        await on_indexed(fields["doc_id"], vec, scope)
                 except Exception as e:
                     if is_transient(e):
                         raise
@@ -127,9 +137,9 @@ async def run(settings, consumer: str) -> None:
                          settings.live_path)
     cache = SemanticCache(Redis.from_url(settings.redis_url))
 
-    async def on_indexed(doc_id, vec):
-        if vec is not None:
-            log.info("%s indexed, %d cached answers dropped", doc_id, await cache.invalidate(vec))
+    async def on_indexed(doc_id, vec, scope):
+        dropped = await cache.invalidate(vec, scope=scope, doc_id=doc_id)
+        log.info("%s indexed, %d cached answers dropped", doc_id, dropped)
 
     await ensure_group(redis)
 

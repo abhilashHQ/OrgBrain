@@ -79,6 +79,7 @@ class WorkspaceScoped:
 
 class Conversation(WorkspaceScoped, Base):
     __tablename__ = "conversations"
+    private_context: Mapped[bool] = mapped_column(Boolean, server_default=sql_text("false"))
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     runtime: Mapped[str] = mapped_column(String(32))
     runtime_session_id: Mapped[str | None] = mapped_column(String(128))
@@ -175,6 +176,7 @@ class SyncError(Base):
 
 class Memory(WorkspaceScoped, Base):
     __tablename__ = "memories"
+    private_context: Mapped[bool] = mapped_column(Boolean, server_default=sql_text("false"))
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
     text: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(16), default="pending", server_default="pending", index=True)
@@ -232,9 +234,9 @@ class SlackEvent(Base):
 
 
 def enqueue(session, kind: str, doc_id: str, payload: dict | None = None, *, workspace_id: str = "redwood") -> None:
-    if workspace_id != "redwood":
-        payload = {**(payload or {}), "workspace_id": workspace_id}
-    session.add(Outbox(kind=kind, doc_id=doc_id, payload=payload or {}))
+    payload = {**(payload or {}), "workspace_id": workspace_id}
+    payload.setdefault("principals", [f"ws:{workspace_id}"])
+    session.add(Outbox(kind=kind, doc_id=doc_id, payload=payload))
 
 
 class ConversationStore:
@@ -248,7 +250,8 @@ class ConversationStore:
             return c.runtime_session_id if c and (runtime is None or c.runtime == runtime) else None
 
     async def save_turn(self, cid: str, runtime: str, session_id: str | None, question: str, answer_text: str,
-                        citations: list[dict], user_id: str | None = None, workspace_id: str = "redwood") -> None:
+                        citations: list[dict], user_id: str | None = None, workspace_id: str = "redwood",
+                        private_context: bool = False) -> None:
         async with self.sessions.begin() as s:
             c = await s.get(Conversation, cid)
             if c is None:
@@ -259,6 +262,8 @@ class ConversationStore:
                 raise LookupError("no conversation")
             if session_id:
                 c.runtime, c.runtime_session_id = runtime, session_id
+            if private_context:
+                c.private_context = True
             c.updated_at = func.now()
             await s.flush()
             s.add_all([Message(conversation_id=cid, role="user", text=question, citations=[]),
