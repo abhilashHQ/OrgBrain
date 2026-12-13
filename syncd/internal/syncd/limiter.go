@@ -16,7 +16,8 @@ type policy struct {
 }
 
 var policies = map[string]policy{
-	"fake": {rate: 10, burst: 5, interval: 5 * time.Minute},
+	"slack": {rate: 50.0 / 60, burst: 5, interval: 5 * time.Minute},
+	"fake":  {rate: 10, burst: 5, interval: 5 * time.Minute},
 }
 
 func syncInterval(kind string) time.Duration {

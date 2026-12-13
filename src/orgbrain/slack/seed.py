@@ -90,11 +90,21 @@ async def seed(client, docstore: Path, state: Path, per_channel: int, dry_run: b
     return {"posted_threads": len(done)}
 
 
+async def _pages(call, key: str, pause: float, **kw):
+    cursor = None
+    while True:
+        r = await call(**kw, limit=200, **({"cursor": cursor} if cursor else {}))
+        for item in r[key]:
+            yield item
+        cursor = (r.get("response_metadata") or {}).get("next_cursor")
+        if not cursor:
+            return
+        await asyncio.sleep(pause)
+
+
 async def unseed(client, dry_run: bool) -> dict:
     """Delete this app's seeded posts (bot messages with a username override) in the seed channels. Messages people
     wrote and orgbrain's own answers stay."""
-    from orgbrain.slack.sync import _pages
-
     bot_id = (await client.auth_test())["bot_id"]
 
     def seeded(m: dict) -> bool:

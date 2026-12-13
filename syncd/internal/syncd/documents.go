@@ -155,6 +155,11 @@ func (e *engine) commitPage(ctx context.Context, job lease, changes page, next C
 		if err := job.lock(ctx, tx); err != nil {
 			return err
 		}
+		if next.slack != nil {
+			if err := next.slack.prepare(ctx, tx, job, &changes); err != nil {
+				return err
+			}
+		}
 		hashes, err := liveHashes(ctx, tx, job.id, changes)
 		if err != nil {
 			return err
@@ -171,11 +176,12 @@ func (e *engine) commitPage(ctx context.Context, job lease, changes page, next C
 		_, err = tx.Exec(ctx, `
             UPDATE sync_state SET cursor=$3, docs_seen=docs_seen+$4, last_ok_at=clock_timestamp(),
                 lease_owner=NULL, lease_expires_at=NULL,
-                next_run_at=CASE WHEN lane='incremental' AND next_run_at<>$5 THEN next_run_at
+                next_run_at=CASE WHEN $8 THEN clock_timestamp()
+                                 WHEN lane='incremental' AND next_run_at<>$5 THEN next_run_at
                                  WHEN lane='incremental' THEN clock_timestamp()+$6::interval
                                  WHEN $7 THEN NULL ELSE clock_timestamp() END
             WHERE connection_id=$1 AND lane=$2`,
-			job.id, job.lane, checkpoint{Position: next.Position}, len(changes), job.due, syncInterval(job.kind), next.Done)
+			job.id, job.lane, checkpoint{Position: next.Position}, len(changes), job.due, syncInterval(job.kind), next.Done, next.More)
 		if err != nil {
 			return err
 		}

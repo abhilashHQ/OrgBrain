@@ -22,8 +22,9 @@ function CallbackNotice() {
 }
 
 export default function ConnectorsPage() {
-  const { workspace } = useMe()
+  const { workspace, role } = useMe()
   const demo = workspace.kind === "demo"
+  const showConnections = !demo || role === "admin"
   const [team, setTeam] = useState<{ kinds: ConnectorKind[]; accounts: Connection[] } | null>(null)
   const [teamError, setTeamError] = useState("")
   const [revision, setRevision] = useState(0)
@@ -32,14 +33,17 @@ export default function ConnectorsPage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (demo) return
+    if (!showConnections) return
     let live = true
     let timer: ReturnType<typeof setTimeout>
     async function refresh() {
       try {
         const [kinds, accounts] = await Promise.all([orgbrain.connectorKinds(), orgbrain.connections()])
         if (!live) return
-        setTeam({ kinds, accounts })
+        setTeam(demo ? {
+          kinds: kinds.filter((kind) => kind.kind === "slack"),
+          accounts: accounts.filter((account) => account.kind === "slack"),
+        } : { kinds, accounts })
         setTeamError("")
       } catch (e) {
         if (live) setTeamError(e instanceof Error ? e.message : ERROR)
@@ -51,7 +55,7 @@ export default function ConnectorsPage() {
       live = false
       clearTimeout(timer)
     }
-  }, [demo, revision])
+  }, [demo, showConnections, revision])
 
   const load = useCallback(async () => {
     try {
@@ -87,6 +91,7 @@ export default function ConnectorsPage() {
   }, [load])
 
   const corpus = overview?.corpus ?? {}
+  const demoSlack = demo && showConnections ? team?.kinds[0] : null
   const countFor = (sources: string[]) => sources.reduce((n, s) => n + (corpus[s] ?? 0), 0)
   const total = Object.values(corpus).reduce((a, b) => a + b, 0) + (team?.accounts.reduce((sum, a) => sum + a.docs_count, 0) ?? 0)
   const live = demo ? APPS.filter((a) => countFor(a.sources) > 0).length
@@ -142,7 +147,9 @@ export default function ConnectorsPage() {
           <p className="ob-meta mt-3">{team ? "no apps are available on this server." : "loading apps…"}</p>
         ) : null}
         <ul className="mt-3 grid grid-cols-2 gap-3 max-md:grid-cols-1" aria-label="apps">
-          {demo ? apps.map((a) => (
+          {demo ? apps.map((a) => a.id === "slack" && demoSlack ? (
+            <TeamAppCard key={a.id} kind={demoSlack} accounts={team?.accounts ?? []} reload={reload} demoCount={countFor(a.sources)} />
+          ) : (
             <AppCard key={a.id} app={a} count={countFor(a.sources)} />
           )) : team?.kinds.map((kind) => (
             <TeamAppCard key={kind.kind} kind={kind} accounts={team.accounts.filter((a) => a.kind === kind.kind)} reload={reload} />

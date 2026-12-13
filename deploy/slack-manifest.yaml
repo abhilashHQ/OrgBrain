@@ -19,11 +19,14 @@ oauth_config:
       - channels:read
       - chat:write
       - chat:write.customize
+      - groups:history
+      - groups:read
       - im:history
       - im:read
       - im:write
       - reactions:write
       - users:read
+      - users:read.email
 settings:
   event_subscriptions:
     bot_events:

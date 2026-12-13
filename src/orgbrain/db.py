@@ -69,7 +69,7 @@ class ApiToken(Base):
 
 class UserIdentity(Base):
     __tablename__ = "identities"
-    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
     provider: Mapped[str] = mapped_column(String(64), primary_key=True)
     external_id: Mapped[str] = mapped_column(String(256), primary_key=True)
     email: Mapped[str | None] = mapped_column(String(320))

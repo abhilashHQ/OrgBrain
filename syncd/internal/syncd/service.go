@@ -96,6 +96,7 @@ func Run(ctx context.Context) error {
 	}
 	e := engine{db: db, redis: client, cipher: secret, connectors: make(map[string]Connector),
 		maxLag: int64(maxLag), publicURL: publicURL, shutdown: ctx.Done()}
+	e.connectors["slack"] = slackConnector{baseURL: "https://slack.com/api/", limiter: limiter{redis: client, kind: "slack"}}
 	if os.Getenv("SYNCD_ENABLE_FAKE") == "1" {
 		vendor := e.registerFakes()
 		defer vendor.Close()

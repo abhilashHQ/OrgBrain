@@ -113,13 +113,17 @@ func (e *engine) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown connector", http.StatusBadRequest)
 		return
 	}
+	if input.Kind == "slack" && input.Scope != "workspace" {
+		http.Error(w, "invalid scope", http.StatusBadRequest)
+		return
+	}
 	ctx := r.Context()
 	account, err := connector.Validate(ctx, input.Creds)
 	if err != nil {
 		http.Error(w, "validation failed", http.StatusBadRequest)
 		return
 	}
-	if input.AccountLabel == "" {
+	if input.AccountLabel == "" || input.Kind == "slack" {
 		input.AccountLabel = account.Label
 	}
 	result, err := e.saveConnection(ctx, connection{
@@ -188,6 +192,17 @@ func (e *engine) saveConnection(ctx context.Context, result connection, creator 
 			result.ID, result.WorkspaceID, result.Kind, result.Scope, result.OwnerUserID, result.AccountLabel, ciphertext, creator).
 			Scan(&result.CreatedAt); err != nil {
 			return err
+		}
+		if result.Kind == "slack" {
+			if _, err := tx.Exec(ctx, `
+                WITH removed AS (
+                    UPDATE documents SET deleted_at=now(), indexed_hash=NULL
+                    WHERE workspace_id=$1 AND id LIKE 'slack-live:%' AND deleted_at IS NULL
+                    RETURNING id
+                )
+                INSERT INTO outbox(kind,doc_id) SELECT 'delete',id FROM removed`, result.WorkspaceID); err != nil {
+				return err
+			}
 		}
 		result.Status = "active"
 		result.Lanes = map[string]laneStatus{

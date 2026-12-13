@@ -25,7 +25,7 @@ export type App = {
 }
 
 export const APPS: App[] = [
-  { id: "slack", name: "slack", sources: ["slack"], syncs: "public channels and threads the bot is in.", how: "app manifest" },
+  { id: "slack", name: "slack", sources: ["slack"], syncs: "threads in public and private channels the bot is in.", how: "bot token" },
   { id: "google", name: "gmail and drive", sources: ["gmail", "google_drive"], syncs: "mail, docs, sheets and slides you can open.", how: "google sign-in" },
   { id: "github", name: "github", sources: ["github"], syncs: "issues, prs, discussions and readmes.", how: "device code" },
   { id: "linear", name: "linear", sources: ["linear"], syncs: "issues, projects and comments.", how: "api key" },
@@ -80,9 +80,10 @@ type TeamAppProps = {
   kind: ConnectorKind
   accounts: Connection[]
   reload: () => void
+  demoCount?: number
 }
 
-export function TeamAppCard({ kind, accounts, reload }: TeamAppProps) {
+export function TeamAppCard({ kind, accounts, reload, demoCount }: TeamAppProps) {
   const { role } = useMe()
   const [target, setTarget] = useState<Connection | "new" | null>(null)
   const app = APPS.find((a) => a.id === kind.kind) ?? APPS.find((a) => a.sources.includes(kind.kind))
@@ -97,6 +98,12 @@ export function TeamAppCard({ kind, accounts, reload }: TeamAppProps) {
         <div className="min-w-0 flex-1">
           <p className="text-[14.5px] font-medium">{name}</p>
           {app ? <p className="mt-0.5 text-[12.5px] leading-snug text-ob-ink-2">{app.syncs}</p> : null}
+          {demoCount !== undefined ? (
+            <p className="ob-mono mt-2.5 flex items-center gap-2 text-ob-muted">
+              <Dot tone={demoCount ? "ok" : "off"} />
+              {NUMBER.format(demoCount)} docs · redwood demo data
+            </p>
+          ) : null}
           {!kind.configured ? (
             <p className="ob-mono mt-2 break-words text-ob-muted">not configured · {kind.reason}</p>
           ) : !accounts.length ? (

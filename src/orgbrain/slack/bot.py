@@ -1,6 +1,6 @@
 """orgbrain in Slack over Socket Mode. Answers go through the orgbrain API, so start orgbrain-api first.
 
-  uv run --extra app orgbrain-slack run           # bot + live sync + proactive mode
+  uv run --extra app orgbrain-slack run           # bot + proactive mode
   uv run --extra app orgbrain-slack seed --dry-run
   uv run --extra app orgbrain-slack seed          # posts Redwood threads into 6 channels
 """
@@ -15,7 +15,7 @@ import sys
 import time
 
 from orgbrain.slack.render import conversation_id, footnotes, step_line, to_mrkdwn
-from orgbrain.slack.sync import Names, backfill, ensure_source, event_key, first_time, index_message
+from orgbrain.slack.sync import event_key, first_time
 
 MENTION = re.compile(r"^\s*<@[A-Z0-9]+>\s*")
 log = logging.getLogger("orgbrain.slack")
@@ -168,8 +168,9 @@ async def run(settings) -> None:
     from orgbrain.runtime.events import Message
     from orgbrain.slack.proactive import Budget, consider, parse_triage
 
-    sessions, names, index_lock = sessions_for(settings), Names(), asyncio.Lock()
-    await ensure_source(sessions, settings.slack_workspace)
+    sessions = sessions_for(settings)
+    speakers: dict[str, str] = {}
+    channels: dict[str, str] = {}
     redis = redis_client(settings.redis_url)
     api, users = OrgbrainApi(settings.api_url, redis, settings.slack_workspace), settings.slack_user_map()
     budget = Budget(redis, int(settings.proactive_per_hour))
@@ -187,16 +188,16 @@ async def run(settings) -> None:
         return parse_triage(text)
 
     async def on_channel_message(event, client):
-        thread_ts = event.get("thread_ts") or event["ts"]
-        speaker = await names.user(client, event["user"])
-        channel_name = await names.channel(client, event["channel"])
-        async with index_lock:
-            await index_message(sessions, event["channel"], channel_name, thread_ts, speaker, event["text"],
-                                settings.slack_workspace)
-        log.info("indexed %s in #%s", thread_ts, channel_name)
-        lines = recent.setdefault(event["channel"], deque(maxlen=20))
+        user_id, channel = event["user"], event["channel"]
+        if user_id not in speakers:
+            user = (await client.users_info(user=user_id))["user"]
+            speakers[user_id] = user.get("real_name") or user.get("profile", {}).get("display_name") or user.get("name") or user_id
+        if channel not in channels:
+            channels[channel] = (await client.conversations_info(channel=channel))["channel"]["name"]
+        channel_name = channels[channel]
+        lines = recent.setdefault(channel, deque(maxlen=20))
         before = list(lines)
-        lines.append(f"{speaker}: {event['text']}")
+        lines.append(f"{speakers[user_id]}: {event['text']}")
         if turn_lock.locked():
             log.info("proactive busy, dropped %s in #%s", event["ts"], channel_name)
             return
@@ -215,9 +216,6 @@ async def run(settings) -> None:
     handler = AsyncSocketModeHandler(app, settings_token("ORGBRAIN_SLACK_APP_TOKEN"))
     await handler.connect_async()
     log.info("connected over Socket Mode")
-    async with index_lock:
-        log.info("backfill indexed %d human messages", await backfill(app.client, sessions, names,
-                                                                      workspace_id=settings.slack_workspace))
     await asyncio.Event().wait()
 
 
@@ -227,7 +225,6 @@ def main() -> None:
     p = argparse.ArgumentParser(prog="orgbrain-slack", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("run")
-    sub.add_parser("backfill")
     sp = sub.add_parser("seed")
     sp.add_argument("--dry-run", action="store_true")
     sp.add_argument("--per-channel", type=int, default=30)
@@ -238,9 +235,6 @@ def main() -> None:
     settings = Settings.from_env()
     if a.cmd == "run":
         asyncio.run(run(settings))
-    elif a.cmd == "backfill":
-        print(asyncio.run(backfill(web_client(), sessions_for(settings), workspace_id=settings.slack_workspace)),
-              "human messages indexed")
     elif a.cmd == "seed":
         from entsearch.data import ROOT
         from orgbrain.slack.seed import seed

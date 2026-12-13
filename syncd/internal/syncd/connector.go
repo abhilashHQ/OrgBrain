@@ -69,6 +69,8 @@ type Cursor struct {
 	Lane         string
 	Position     json.RawMessage
 	Done         bool
+	More         bool // Continue a multi-page poll before waiting for the next interval.
+	slack        *slackPage
 }
 
 type Connector interface {

@@ -20,6 +20,21 @@ def test_private_context_defaults_to_shared_for_existing_data(tmp_path):
     command.downgrade(config, "0006")
 
 
+def test_unmapped_identities(tmp_path):
+    db = tmp_path / "identities.db"
+    config = Config("alembic.ini")
+    config.set_main_option("sqlalchemy.url", f"sqlite+aiosqlite:///{db.as_posix()}")
+    command.upgrade(config, "0010")
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO users (id,email,name,password_hash) VALUES ('a','a@example.com','A','hash')")
+        conn.execute("INSERT INTO identities VALUES ('a','slack','U1','a@example.com')")
+        conn.execute("INSERT INTO identities (provider,external_id,email) VALUES ('slack','U2','b@example.com')")
+    command.downgrade(config, "0009")
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT external_id,user_id FROM identities").fetchall() == [("U1", "a")]
+        assert conn.execute("SELECT [notnull] FROM pragma_table_info('identities') WHERE name='user_id'").fetchone() == (1,)
+
+
 def test_accounts_backfill_and_downgrade(tmp_path):
     db = tmp_path / "accounts.db"
     config = Config("alembic.ini")
