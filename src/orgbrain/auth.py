@@ -153,21 +153,22 @@ async def turn_caller(request: Request) -> Caller | SlackCaller:
 
 TurnCaller = Annotated[Caller | SlackCaller, Depends(turn_caller)]
 
-# Redis time keeps refill rates consistent across API processes. Debit both buckets or neither.
-LOGIN_LIMIT = """
+# Redis time keeps refill rates consistent across API processes. Debit all buckets or none.
+TOKEN_BUCKET = """
 local now = tonumber(redis.call('TIME')[1])
+local capacity, cost = tonumber(ARGV[1]), tonumber(ARGV[2])
 local retry = 0
 local balances = {}
 for i, key in ipairs(KEYS) do
     local state = redis.call('HMGET', key, 'balance', 'updated')
     local elapsed = math.max(0, now - (tonumber(state[2]) or now))
-    balances[i] = math.min(300, (tonumber(state[1]) or 300) + elapsed)
-    retry = math.max(retry, 30 - balances[i])
+    balances[i] = math.min(capacity, (tonumber(state[1]) or capacity) + elapsed)
+    retry = math.max(retry, cost - balances[i])
 end
 if retry == 0 then
     for i, key in ipairs(KEYS) do
-        redis.call('HSET', key, 'balance', balances[i] - 30, 'updated', now)
-        redis.call('EXPIRE', key, 300)
+        redis.call('HSET', key, 'balance', balances[i] - cost, 'updated', now)
+        redis.call('EXPIRE', key, capacity)
     end
 end
 return retry
@@ -176,6 +177,14 @@ return retry
 
 async def limit_login(request: Request, email: str) -> None:
     ip = request.client.host if request.client else "unknown"
-    retry = await request.app.state.redis.eval(LOGIN_LIMIT, 2, f"login:email:{token_hash(email)}", f"login:ip:{ip}")
+    retry = await request.app.state.redis.eval(TOKEN_BUCKET, 2, f"login:email:{token_hash(email)}", f"login:ip:{ip}", 300, 30)
     if retry:
         raise HTTPException(429, "too many attempts", headers={"Retry-After": str(retry)})
+
+
+async def limit_ask(redis, caller: Caller | SlackCaller) -> None:
+    # Unmapped Slack callers have only a workspace identity.
+    key = f"user:{caller.user_id}" if caller.user_id else f"slack:{caller.workspace_id}"
+    retry = await redis.eval(TOKEN_BUCKET, 1, f"ask:{key}", 60, 10)
+    if retry:
+        raise HTTPException(429, "too many questions", headers={"Retry-After": str(retry)})

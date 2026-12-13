@@ -102,7 +102,6 @@ function Choice({
 }
 
 const FAILURES: Partial<Record<TurnState["status"], string>> = {
-  busy: "orgbrain is answering someone else, try again in a moment",
   dropped: "lost the connection before the answer",
   aborted: "stopped",
 }
@@ -129,7 +128,11 @@ export function Turn({
           {turn.question}
         </p>
       </div>
-      <Steps steps={turn.steps} running={running} thinking={running && !turn.draft} seconds={turn.seconds} />
+      {running && turn.ahead !== undefined ? (
+        <p className="text-[14px] text-ob-muted" role="status">waiting, {turn.ahead} ahead</p>
+      ) : (
+        <Steps steps={turn.steps} running={running} thinking={running && !turn.draft} seconds={turn.seconds} />
+      )}
       {turn.answer ? (
         <Answer
           text={turn.answer.text}

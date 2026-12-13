@@ -22,14 +22,15 @@ write path     connector, upload or approved memory -> postgres row + outbox row
 
 | service | what it does |
 |---|---|
-| `api` | `orgbrain-api`. One endpoint per page of the web app, plus `POST /api/ask`, which streams each agent step as server-sent events. It runs one question at a time. |
+| `api` | `POST /api/ask` queues a run. `GET /api/runs/{id}/events` streams its events and supports resume with `Last-Event-ID`. |
+| `runner` | `orgbrain-runner` consumes the Redis queue and serves Prometheus metrics at `:8001/metrics`. `ORGBRAIN_RUN_CONCURRENCY` defaults to 2 per process. `ORGBRAIN_RUN_WORKSPACE_CONCURRENCY` overrides the shared limit of 1 for demo workspaces and 2 for teams. |
 | agent runtime | Codex CLI by default: one `codex exec --json` per turn with the orgbrain MCP server attached, resumed with `codex exec resume` on follow-ups. The alternative is a small tool loop over any OpenAI-compatible chat API. The Settings page switches between them. |
 | `search` | `orgbrain-search`, an MCP server over streamable HTTP. `search` runs a hybrid query in Qdrant (dense chunks grouped by document, BM25 over documents, fused), reranks the top 20 and returns the top k with snippets. `lookup` finds an exact phrase in the FTS5 index. `read_doc` returns a document in pages. |
 | `models` | `orgbrain-models`: Qwen3-Embedding-0.6B for query vectors and Qwen3-Reranker-0.6B for scores, on the GPU, over HTTP. The only image with torch. |
 | `worker` | `orgbrain-worker`: relays outbox rows to a Redis stream and indexes each event. |
 | `qdrant` | `documents` (one point per document, BM25 sparse vector, full text in an on-disk payload) and `chunks` (512-token chunks, 1024-d float16 dense vectors on disk, binary quantization in RAM). |
 | `postgres` | App state only: conversations, memories, people, sources, settings, the outbox. The agent never reads knowledge from it. |
-| `redis` | The semantic cache and the ingest stream. |
+| `redis` | The semantic cache, ingest stream, answer queue and replayable run events. |
 | `web` | The Next.js app: chat, memory, sources, settings, the "sign in as" picker. |
 | `slack` | Optional (`--profile slack`): mentions, DMs, live status edits, memory buttons, live channel sync and proactive replies. |
 

@@ -1,65 +1,34 @@
-"""orgbrain API: one agent turn per request, every step streamed as a server-sent event.
-
-  uv run --extra app alembic upgrade head               # once, with docker compose up
-  uv run --extra app orgbrain-search                     # first, in its own terminal
-  uv run --extra app orgbrain-api                        # Codex on your ChatGPT plan, model gpt-6-luna
-  uv run --extra app orgbrain-api --runtime api --base-url https://openrouter.ai/api/v1 --model openai/gpt-5-mini
-"""
+"""orgbrain API. Start orgbrain-runner separately to process answer jobs."""
 
 import argparse
 import asyncio
 import json
 import os
-import secrets
-import time
 import uuid
-from contextlib import aclosing, asynccontextmanager
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 
-from anyio import CancelScope
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import create_async_engine
 from sse_starlette.sse import EventSourceResponse
 
 from orgbrain.accounts import register_accounts
-from orgbrain.answer import collect_hits, collect_people, finalize
-from orgbrain.auth import Admin, SignedIn, SlackCaller, TurnCaller, token_hash
+from orgbrain.auth import Admin, SignedIn, SlackCaller, TurnCaller, limit_ask, token_hash
 from orgbrain.config import Settings
 from orgbrain.connections import router as connections_router
 from orgbrain.connectors.folder import sync_folder
-from orgbrain.db import ConnectorSource, ConversationStore
+from orgbrain.db import ConnectorSource, ConversationStore, Run
 from orgbrain.docs import DocReader
-from orgbrain.instructions import instructions
 from orgbrain.memory import MemoryStore
 from orgbrain.people import PeopleStore
-from orgbrain.runtime.events import Done, Message, ToolCall, ToolResult
-from orgbrain.runtime_settings import RuntimeConfig, RuntimeSettings, build_runtime
+from orgbrain.runs import ACTIVE, enqueue_run, read_events
+from orgbrain.runtime_settings import RuntimeConfig, RuntimeSettings, runtime_args
 from orgbrain.scope import REDWOOD, Scope
 from orgbrain.uploads import document_is_current, save_uploads, sources_overview, upload_id, upload_root
-
-RUN_TIMEOUT = 900
-
-
-@asynccontextmanager
-async def run_token(redis, cid: str, scope: Scope, user_id: str | None, private_context: bool = False):
-    token = secrets.token_urlsafe(32)
-    key, conversation = f"run:{token}", f"conversation:{cid}"
-    async with redis.pipeline() as pipe:
-        pipe.set(key, json.dumps({"user_id": user_id, **asdict(scope)}), ex=RUN_TIMEOUT + 60)
-        pipe.set(f"private:{token}", int(private_context), ex=RUN_TIMEOUT + 60)
-        # Bind proposals to this run even before its first turn has been saved.
-        pipe.set(conversation, token_hash(token), ex=RUN_TIMEOUT + 60)
-        await pipe.execute()
-    try:
-        async with asyncio.timeout(RUN_TIMEOUT):
-            yield token
-    finally:
-        with CancelScope(shield=True):
-            await redis.delete(key, conversation, f"private:{token}")
-
 
 class AskRequest(BaseModel):
     message: str
@@ -88,7 +57,7 @@ class ProposeRequest(BaseModel):
         return v.strip()
 
 
-def create_app(runtime, store: ConversationStore, memories=None, people=None, cache=None, embed=None,
+def create_app(store: ConversationStore, memories=None, people=None,
                docs: DocReader | None = None, uploads: Path | None = None,
                runtimes: RuntimeSettings | None = None, *, redis, syncd=None) -> FastAPI:
     @asynccontextmanager
@@ -105,13 +74,11 @@ def create_app(runtime, store: ConversationStore, memories=None, people=None, ca
     people = people or PeopleStore(store.sessions)
     memories = memories or MemoryStore(store.sessions)
     register_accounts(app, people)
-    busy = asyncio.Lock()
+    runtimes = runtimes or RuntimeSettings(store.sessions, RuntimeConfig())
     syncing = asyncio.Lock()
 
     @app.get("/api/health")
     async def health():
-        if runtimes is None:
-            return {"status": "ok", "runtime": runtime.name, "model": None}
         cfg = await runtimes.get()
         return {"status": "ok", "runtime": cfg.runtime, "model": cfg.model}
 
@@ -216,7 +183,7 @@ def create_app(runtime, store: ConversationStore, memories=None, people=None, ca
         c = await store.get(cid, caller.user_id, caller.workspace_id)
         return c if c else JSONResponse({"error": f"no conversation {cid}"}, status_code=404)
 
-    @app.post("/api/ask")
+    @app.post("/api/ask", status_code=202)
     async def ask(req: AskRequest, caller: TurnCaller):
         slack = isinstance(caller, SlackCaller)
         scope = Scope.from_caller(caller)
@@ -224,14 +191,11 @@ def create_app(runtime, store: ConversationStore, memories=None, people=None, ca
         cid = req.conversation_id or uuid.uuid4().hex
         if slack:
             cid = token_hash(json.dumps([scope.workspace_id, scope.principals, cid]))[:32]
-        existing = None
         if req.conversation_id is not None:
             existing = await store.owned(cid, caller.user_id, caller.workspace_id, slack=slack)
             if not existing and not slack:
                 raise HTTPException(404, "no conversation")
-        if busy.locked():
-            return JSONResponse({"error": "busy: one question at a time"}, status_code=409)
-        owner = existing.user_id if existing else caller.user_id
+        await limit_ask(redis, caller)
         person_id = caller.user_id if slack else caller.acting_as
         person = await people.get(person_id, workspace_id=caller.workspace_id) if person_id else None
         who = ""
@@ -240,107 +204,60 @@ def create_app(runtime, store: ConversationStore, memories=None, people=None, ca
         elif not slack:
             who = f"Teammate: {caller.name}, id {caller.user_id}; "
 
-        async def stream():
-            async with busy:
-                start, results, text = time.perf_counter(), [], ""
-                try:
-                    rt = await runtimes.runtime(caller.workspace_id) if runtimes is not None else runtime
-                    use_cache = cache is not None and embed is not None and req.conversation_id is None and req.cache
-                    qvec = await asyncio.to_thread(embed, req.message) if use_cache else None
-                    hit = None
-                    if qvec is not None and not req.rerun:
-                        hit = await cache.get(qvec, scope=scope, acting_as=person_id)
-                    if hit and docs is not None:
-                        # A permission change may race a cache write from a run that started before it.
-                        ids = hit.get("doc_ids", [citation["doc_id"] for citation in hit["citations"]])
-                        if await asyncio.to_thread(docs.has, ids, scope=scope) != set(ids):
-                            hit = None
-                    if hit:
-                        answer = {k: hit[k] for k in ("text", "citations")}
-                        await store.save_turn(cid, rt.name, None, req.message, answer["text"], answer["citations"],
-                                              user_id=owner, workspace_id=caller.workspace_id,
-                                              private_context=hit.get("private_context", True))
-                        yield {"event": "answer", "data": json.dumps({**answer, "conversation_id": cid, "from_cache": True})}
-                        yield {"event": "done", "data": json.dumps({"seconds": round(time.perf_counter() - start, 2), "from_cache": True})}
-                        return
-                    prior = existing.runtime_session_id if existing and existing.runtime == rt.name else None
-                    message = req.message
-                    if prior is None and existing and (msgs := await store.messages(cid)):
-                        earlier = "\n".join(f"{m['role']}: {m['text']}" for m in msgs)
-                        message = f"Earlier in this conversation:\n{earlier}\n\n{message}"
-                    message = f"({who}conversation {cid})\n\n{message}"
-                    private_context = bool(existing and existing.private_context)
-                    async with run_token(redis, cid, scope, caller.user_id, private_context) as token, \
-                            aclosing(rt.run(message, prior, run_token=token)) as events:
-                        async for ev in events:
-                            if isinstance(ev, ToolCall):
-                                yield {"event": "step", "data": json.dumps({"kind": "tool_call", "tool": ev.tool, "arguments": ev.arguments})}
-                            elif isinstance(ev, ToolResult):
-                                if ev.result:
-                                    results.append(ev.result)
-                                count = len(ev.result["results"]) if ev.result and "results" in ev.result else None
-                                step = {"kind": "tool_result", "tool": ev.tool, "count": count, "error": ev.error}
-                                if ev.tool == "propose_memory" and ev.result and "id" in ev.result:
-                                    step["memory_id"] = ev.result["id"]
-                                yield {"event": "step", "data": json.dumps(step)}
-                            elif isinstance(ev, Message):
-                                text = ev.text
-                                yield {"event": "message", "data": json.dumps({"text": ev.text})}
-                            elif isinstance(ev, Done):
-                                hits = collect_hits(results)
-                                answer = asdict(finalize(text, hits, collect_people(results)))
-                                private_context = await redis.get(f"private:{token}") not in (b"0", "0")
-                                await store.save_turn(cid, rt.name, ev.session_id, req.message, answer["text"],
-                                                      answer["citations"], user_id=owner, workspace_id=caller.workspace_id,
-                                                      private_context=private_context)
-                                if qvec is not None:
-                                    cached = {**answer, "doc_ids": [hit["doc_id"] for hit in hits.values()],
-                                              "private_context": private_context}
-                                    await cache.put(req.message, qvec, cached, scope=scope, acting_as=person_id)
-                                yield {"event": "answer", "data": json.dumps({**answer, "conversation_id": cid})}
-                                yield {"event": "done", "data": json.dumps({"seconds": round(time.perf_counter() - start, 2), "usage": ev.usage})}
-                except TimeoutError:
-                    yield {"event": "error", "data": json.dumps({"message": "answer timed out"})}
-                except Exception as e:
-                    yield {"event": "error", "data": json.dumps({"message": str(e)})}
+        run = Run(id=uuid.uuid4().hex, workspace_id=caller.workspace_id, user_id=caller.user_id,
+                  slack=slack, conversation_id=cid, question=req.message)
+        await enqueue_run(store.sessions, redis, run, scope, person_id, who,
+                          req.cache and req.conversation_id is None, req.rerun)
+        return {"run_id": run.id, "conversation_id": cid}
 
+    async def owned_run(run_id, caller):
+        async with store.sessions() as session:
+            run = await session.get(Run, run_id)
+            if (run is None or run.workspace_id != caller.workspace_id or run.user_id != caller.user_id
+                    or run.slack != isinstance(caller, SlackCaller)):
+                raise HTTPException(404, "no run")
+            return run
+
+    @app.get("/api/runs")
+    async def active_runs(caller: SignedIn, status: str = "active"):
+        if status != "active":
+            raise HTTPException(422, "expected status=active")
+        async with store.sessions() as session:
+            rows = await session.scalars(select(Run).where(
+                Run.workspace_id == caller.workspace_id, Run.user_id == caller.user_id,
+                Run.slack.is_(False), Run.status.in_(ACTIVE)).order_by(Run.created_at.desc(), Run.id.desc()))
+            return [{"run_id": run.id, "conversation_id": run.conversation_id,
+                     "question": run.question, "status": run.status} for run in rows]
+
+    @app.get("/api/runs/{run_id}/events")
+    async def events(run_id: str, caller: TurnCaller,
+                     last_event_id: str = Header("0-0", pattern=r"^[0-9]{1,20}-[0-9]{1,20}$")):
+        run = await owned_run(run_id, caller)
         # no-transform: proxies that compress (Next's rewrite does) must not gzip the stream, gzip buffers it.
-        return EventSourceResponse(stream(), headers={"Cache-Control": "no-store, no-transform"})
+        return EventSourceResponse(read_events(redis, run, last_event_id), ping=15,
+                                   headers={"Cache-Control": "no-store, no-transform"})
+
+    @app.post("/api/runs/{run_id}/cancel")
+    async def cancel(run_id: str, caller: TurnCaller):
+        run = await owned_run(run_id, caller)
+        if run.status in ACTIVE:
+            await redis.set(f"cancel:{run_id}", 1, ex=86400)
+        return {"ok": True}
 
     return app
 
 
 def main() -> None:
     import uvicorn
-
-    p = argparse.ArgumentParser(prog="orgbrain-api", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--runtime", choices=["codex", "api"], default="codex")
-    p.add_argument("--model", default="gpt-6-luna")
-    p.add_argument("--effort", default="low", help="reasoning effort (codex runtime)")
-    p.add_argument("--mcp-url", default=Settings.from_env().mcp_url)
-    p.add_argument("--base-url", help="OpenAI-compatible endpoint (api runtime)")
-    p.add_argument("--api-key-env", default="OPENAI_API_KEY")
-    p.add_argument("--company", default="Redwood Inference")
-    p.add_argument("--host", default="127.0.0.1")
-    p.add_argument("--port", type=int, default=8000)
-    a = p.parse_args()
-    rules = instructions(a.company)
-    defaults = RuntimeConfig(runtime=a.runtime, model=a.model, effort=a.effort, base_url=a.base_url,
-                             api_key_env=a.api_key_env)
     from redis.asyncio import Redis
 
-    from orgbrain.cache import SemanticCache
-    from orgbrain.models_client import ModelsClient
-
+    parser = argparse.ArgumentParser(prog="orgbrain-api")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8000)
+    args, defaults = runtime_args(parser)
     settings = Settings.from_env()
     store = ConversationStore(create_async_engine(settings.database_url))
-    runtimes = RuntimeSettings(store.sessions, defaults, lambda cfg: build_runtime(cfg, a.mcp_url, rules))
+    runtimes = RuntimeSettings(store.sessions, defaults)
     redis = Redis.from_url(settings.redis_url)
-    uvicorn.run(create_app(None, store, redis=redis, cache=SemanticCache(redis),
-                           embed=ModelsClient(settings.models_url).embed_query,
-                           docs=DocReader(settings.docstore_path, settings.live_path),
-                           uploads=settings.uploads_path, runtimes=runtimes), host=a.host, port=a.port)
-
-
-if __name__ == "__main__":
-    main()
+    uvicorn.run(create_app(store, redis=redis, docs=DocReader(settings.docstore_path, settings.live_path),
+                           uploads=settings.uploads_path, runtimes=runtimes), host=args.host, port=args.port)

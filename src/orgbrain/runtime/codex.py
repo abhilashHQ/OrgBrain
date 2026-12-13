@@ -7,6 +7,8 @@ import asyncio
 import json
 import os
 import shutil
+import signal
+from contextlib import suppress
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -80,6 +82,7 @@ class CodexRuntime:
         proc = await asyncio.create_subprocess_exec(
             *build_argv(self.cfg, session_id), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE, cwd=cwd, env=env, limit=16 * 1024 * 1024,
+            start_new_session=os.name == "posix",
         )
         try:
             proc.stdin.write(prompt.encode())
@@ -99,7 +102,11 @@ class CodexRuntime:
             await proc.wait()
         finally:
             if proc.returncode is None:
-                proc.kill()
+                with suppress(ProcessLookupError):
+                    if os.name == "posix":
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    else:
+                        proc.kill()
                 await proc.wait()
         if not finished:
             raise RuntimeError(f"codex exited with code {proc.returncode} before finishing the turn: {err[-1000:]}")

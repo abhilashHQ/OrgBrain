@@ -36,7 +36,13 @@ const DoneEvent = z.object({
 })
 export type DoneEvent = z.infer<typeof DoneEvent>
 
+const Run = z.object({ run_id: z.string(), conversation_id: z.string() })
+const ActiveRun = Run.extend({ question: z.string(), status: z.enum(["queued", "running"]) })
+
 const EVENTS = {
+  queued: z.object({ ahead: z.number() }),
+  started: z.object({}),
+  cancelled: z.object({}),
   step: StepEvent,
   message: z.object({ text: z.string() }),
   answer: AnswerEvent,
@@ -44,12 +50,9 @@ const EVENTS = {
   error: z.object({ message: z.string() }),
 } as const
 
-export type TurnEvent =
-  | { event: "step"; data: StepEvent }
-  | { event: "message"; data: { text: string } }
-  | { event: "answer"; data: AnswerEvent }
-  | { event: "done"; data: DoneEvent }
-  | { event: "error"; data: { message: string } }
+export type TurnEvent = {
+  [K in keyof typeof EVENTS]: { event: K; data: z.infer<(typeof EVENTS)[K]> }
+}[keyof typeof EVENTS]
 
 const Person = z.object({
   id: z.string(),
@@ -246,41 +249,59 @@ export function createOrgbrain(opts: { base?: string; fetch?: typeof fetch } = {
     return str ? `?${str}` : ""
   }
 
-  return {
-    /** Streams one turn. Throws OrgbrainError before streaming (409 "busy" while someone else is being answered). */
-    async ask(body: AskBody, onEvent: (e: TurnEvent) => void, signal?: AbortSignal): Promise<AskOutcome> {
-      let res: Response
+  async function follow(runId: string, onEvent: (e: TurnEvent) => void, signal?: AbortSignal): Promise<AskOutcome> {
+    let cursor: string | undefined
+    let retries = 0
+    let resumable = true
+    while (!signal?.aborted) {
       try {
-        res = await f(`${base}/api/ask`, {
-          method: "POST",
-          headers: { "content-type": "application/json", accept: "text/event-stream" },
-          body: JSON.stringify(body),
-          signal,
-        })
-      } catch (e) {
-        if (isAbort(e) || signal?.aborted) return "aborted"
-        throw new OrgbrainError(0, e instanceof Error ? e.message : String(e))
-      }
-      if (res.status === 409) throw new OrgbrainError(409, "busy")
-      if (!res.ok || !res.body) throw new OrgbrainError(res.status, await errorMessage(res))
-      try {
-        for await (const raw of readSse(res.body)) {
-          const schema = EVENTS[raw.event as keyof typeof EVENTS]
-          if (!schema) continue
-          const parsed = schema.safeParse(JSON.parse(raw.data))
-          if (!parsed.success) {
-            onEvent({ event: "error", data: { message: `unexpected ${raw.event} event from the api` } })
-            return "error"
+        const headers = new Headers({ accept: "text/event-stream" })
+        if (cursor) headers.set("Last-Event-ID", cursor)
+        const res = await f(`${base}/api/runs/${encodeURIComponent(runId)}/events`, { headers, signal })
+        if (!res.ok && res.status < 500) throw new OrgbrainError(res.status, await errorMessage(res))
+        if (res.ok && res.body) {
+          for await (const raw of readSse(res.body)) {
+            if (signal?.aborted) return "aborted"
+            const schema = EVENTS[raw.event as keyof typeof EVENTS]
+            if (!schema) continue
+            const parsed = schema.safeParse(JSON.parse(raw.data))
+            if (!parsed.success) {
+              onEvent({ event: "error", data: { message: `unexpected ${raw.event} event from the api` } })
+              return "error"
+            }
+            onEvent({ event: raw.event, data: parsed.data } as TurnEvent)
+            if (raw.event === "done" || raw.event === "error") return raw.event
+            if (raw.event === "cancelled") return "aborted"
+            resumable = !!raw.id
+            cursor = raw.id
+            retries = 0
           }
-          onEvent({ event: raw.event, data: parsed.data } as TurnEvent)
-          if (raw.event === "done") return "done"
-          if (raw.event === "error") return "error"
         }
       } catch (e) {
         if (isAbort(e) || signal?.aborted) return "aborted"
-        return "dropped"
+        if (e instanceof OrgbrainError) throw e
       }
-      return signal?.aborted ? "aborted" : "dropped"
+      if (!resumable || retries >= 3) return "dropped"
+      await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** retries++))
+    }
+    return "aborted"
+  }
+
+  return {
+    follow,
+    activeRuns: () => call(z.array(ActiveRun), "/api/runs?status=active"),
+    cancel: (id: string) => call(Ok, `/api/runs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+    async ask(body: AskBody, onEvent: (e: TurnEvent) => void, signal?: AbortSignal,
+              onAccepted?: (runId: string) => void): Promise<AskOutcome> {
+      try {
+        const run = await call(Run, "/api/ask", { ...send("POST", body), signal })
+        onAccepted?.(run.run_id)
+        return follow(run.run_id, onEvent, signal)
+      } catch (e) {
+        if (isAbort(e) || signal?.aborted) return "aborted"
+        if (e instanceof OrgbrainError) throw e
+        throw new OrgbrainError(0, e instanceof Error ? e.message : String(e))
+      }
     },
     authState: () => call(z.object({ needs_setup: z.boolean() }), "/api/auth/state"),
     setup: (data: { workspace_name: string; name: string; email: string; password: string }) =>

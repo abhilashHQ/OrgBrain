@@ -11,7 +11,7 @@ import { Turn } from "@/components/ob/turn"
 import { ChatContainerContent, ChatContainerRoot } from "@/components/ui/chat-container"
 import { PromptInput, PromptInputTextarea } from "@/components/ui/prompt-input"
 import { chatsChanged, useMe } from "@/lib/identity"
-import { orgbrain, OrgbrainError, type Citation, type Conversation } from "@/lib/orgbrain"
+import { orgbrain, OrgbrainError, type Citation, type Conversation, type TurnEvent } from "@/lib/orgbrain"
 import { startTurn, turnReducer, type TurnAction, type TurnState } from "@/lib/turn"
 
 const SUGGESTIONS = [
@@ -71,28 +71,16 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
   const [loadError, setLoadError] = useState<string | null>(null)
   const [input, setInput] = useState(initialInput)
   const [viewing, setViewing] = useState<{ citation: Citation; trigger: HTMLElement | null } | null>(null)
+  const [runId, setRunId] = useState<string | null>(null)
   const abort = useRef<AbortController | null>(null)
   const cidRef = useRef(cid)
   const running = turns.some((t) => t.status === "running")
 
   useEffect(() => {
-    if (!conversationId) return
-    let live = true
-    orgbrain
-      .conversation(conversationId)
-      .then((c) => live && setTurns(fromHistory(c)))
-      .catch((e) =>
-        live && setLoadError(e instanceof OrgbrainError && e.status === 404 ? "this chat doesn't exist" : "couldn't load this chat"),
-      )
-    return () => {
-      live = false
-    }
-  }, [conversationId])
-
-  useEffect(() => {
     if (conversationId) return
     const reset = () => {
       abort.current?.abort()
+      setRunId(null)
       cidRef.current = null
       setCid(null)
       setTurns([])
@@ -103,43 +91,83 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
   }, [conversationId])
 
   const send = useCallback(
-    async (message: string, opts: { rerun?: boolean; replace?: number } = {}) => {
+    async (message: string, opts: { rerun?: boolean; replace?: number; resume?: string } = {}) => {
       const text = message.trim()
       if (!text) return
       abort.current?.abort()
       const controller = new AbortController()
       abort.current = controller
-      let index = 0
+      setRunId(opts.resume ?? null)
       setTurns((ts) => {
         const next = ts.slice()
         if (opts.replace !== undefined) next.splice(opts.replace, 1)
-        index = next.length
         return [...next, startTurn(text, Date.now())]
       })
-      const update = (a: TurnAction) => setTurns((ts) => ts.map((t, i) => (i === index ? turnReducer(t, a) : t)))
+      const update = (action: TurnAction) => {
+        if (!controller.signal.aborted) {
+          setTurns((ts) => ts.map((turn, i) => (i === ts.length - 1 ? turnReducer(turn, action) : turn)))
+        }
+      }
+      const onEvent = (event: TurnEvent) => {
+        if (controller.signal.aborted) return
+        if (event.event === "answer" && cidRef.current !== event.data.conversation_id) {
+          cidRef.current = event.data.conversation_id
+          window.history.replaceState(null, "", `/c/${event.data.conversation_id}`)
+          setCid(event.data.conversation_id)
+          chatsChanged()
+        }
+        update({ type: "event", event })
+      }
       try {
-        const outcome = await orgbrain.ask(
-          { message: text, conversation_id: cidRef.current, rerun: opts.rerun },
-          (event) => {
-            if (event.event === "answer" && cidRef.current !== event.data.conversation_id) {
-              cidRef.current = event.data.conversation_id
-              window.history.replaceState(null, "", `/c/${event.data.conversation_id}`)
-              setCid(event.data.conversation_id)
-              chatsChanged()
-            }
-            update({ type: "event", event })
-          },
-          controller.signal,
-        )
-        if (outcome === "aborted" || outcome === "dropped") update({ type: "fail", status: outcome })
+        const outcome = opts.resume
+          ? await orgbrain.follow(opts.resume, onEvent, controller.signal)
+          : await orgbrain.ask(
+              { message: text, conversation_id: cidRef.current, rerun: opts.rerun },
+              onEvent,
+              controller.signal,
+              (id) => { if (!controller.signal.aborted) setRunId(id) },
+            )
+        if (outcome === "dropped") update({ type: "fail", status: outcome })
         if (outcome === "done") chatsChanged()
       } catch (e) {
-        if (e instanceof OrgbrainError && e.status === 409) update({ type: "fail", status: "busy" })
-        else update({ type: "fail", status: "error", error: e instanceof Error ? e.message : String(e) })
+        update({ type: "fail", status: "error", error: e instanceof Error ? e.message : String(e) })
       }
     },
     [],
   )
+
+  useEffect(() => {
+    const loading = new AbortController()
+    abort.current = loading
+    async function restore() {
+      const runs = await orgbrain.activeRuns().catch(() => [])
+      if (loading.signal.aborted) return
+      const active = runs.find((run) => !conversationId || run.conversation_id === conversationId)
+      const id = conversationId ?? active?.conversation_id
+      if (!id) return
+      try {
+        const history = await orgbrain.conversation(id)
+        if (!loading.signal.aborted) setTurns(fromHistory(history))
+      } catch (e) {
+        // A first turn creates its conversation only when the answer is saved.
+        if (!active && !loading.signal.aborted) {
+          setLoadError(e instanceof OrgbrainError && e.status === 404 ? "this chat doesn't exist" : "couldn't load this chat")
+        }
+      }
+      if (active && !loading.signal.aborted) void send(active.question, { resume: active.run_id })
+    }
+    void restore()
+    return () => abort.current?.abort()
+  }, [conversationId, send])
+
+  const stop = async () => {
+    if (!runId) return
+    try {
+      await orgbrain.cancel(runId)
+    } catch {
+      setLoadError("couldn't stop this answer, try again")
+    }
+  }
 
   const submit = () => {
     if (running || !input.trim()) return
@@ -179,7 +207,8 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
           {running ? (
             <button
               type="button"
-              onClick={() => abort.current?.abort()}
+              onClick={() => void stop()}
+              disabled={!runId}
               aria-label="stop"
               className="ob-pill mb-1 flex size-8 shrink-0 items-center justify-center bg-ob-ink text-white"
             >

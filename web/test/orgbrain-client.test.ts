@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 
 import { createOrgbrain, OrgbrainError, type TurnEvent } from "@/lib/orgbrain"
 
-// A real /api/ask stream recorded with curl -N, bytes as sse_starlette sends them (\r\n, ping comments).
+// A real answer stream recorded with curl -N, bytes as sse_starlette sends them (\r\n, ping comments).
 const RECORDED = readFileSync(path.join(__dirname, "fixtures", "turn-billing.sse"))
 
 type Call = { url: string; init?: RequestInit }
@@ -32,9 +32,15 @@ const sse = (body: ReadableStream<Uint8Array>) =>
   new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } })
 const bytes = (s: string) => new TextEncoder().encode(s)
 
+function runFetch(events: (call: Call) => Response) {
+  return fakeFetch((call) => call.url === "/api/ask"
+    ? Response.json({ run_id: "r1", conversation_id: "c1" }, { status: 202 })
+    : events(call))
+}
+
 describe("ask", () => {
   it("streams a recorded turn in order and resolves done", async () => {
-    const { f, calls } = fakeFetch(() => sse(chunked(new Uint8Array(RECORDED), 37)))
+    const { f, calls } = runFetch(() => sse(chunked(new Uint8Array(RECORDED), 37)))
     const events: TurnEvent[] = []
     const outcome = await createOrgbrain({ fetch: f }).ask({ message: "who owns the billing service?" }, (e) =>
       events.push(e),
@@ -45,35 +51,65 @@ describe("ask", () => {
     expect(answer?.event === "answer" && answer.data.citations[0].ref).toBe("a3f1ed")
     expect(calls[0].url).toBe("/api/ask")
     expect(calls[0].init?.method).toBe("POST")
-    expect(new Headers(calls[0].init?.headers).get("accept")).toBe("text/event-stream")
+    expect(calls[1].url).toBe("/api/runs/r1/events")
+    expect(new Headers(calls[1].init?.headers).get("accept")).toBe("text/event-stream")
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({ message: "who owns the billing service?" })
   })
 
-  it("throws a 409 OrgbrainError when busy", async () => {
-    const { f } = fakeFetch(() => Response.json({ error: "busy: one question at a time" }, { status: 409 }))
+  it("reports rate limiting before subscribing", async () => {
+    const { f } = fakeFetch(() => Response.json({ detail: "too many questions" }, { status: 429 }))
     const err = await createOrgbrain({ fetch: f })
       .ask({ message: "q" }, () => {})
       .catch((e) => e)
     expect(err).toBeInstanceOf(OrgbrainError)
-    expect(err.status).toBe(409)
+    expect(err.status).toBe(429)
   })
 
-  it("resolves dropped when the stream ends without done", async () => {
-    const { f } = fakeFetch(() => sse(chunked(bytes('event: message\r\ndata: {"text": "half"}\r\n\r\n'), 8)))
+  it("resumes after a drop from the last complete frame without resubmitting", async () => {
+    const { f, calls } = runFetch(({ init }) => {
+      const cursor = new Headers(init?.headers).get("Last-Event-ID")
+      const frames = cursor
+        ? 'id: 2-0\nevent: started\ndata: {}\n\nid: 3-0\nevent: done\ndata: {"seconds":1}\n\n'
+        : 'id: 1-0\nevent: queued\ndata: {"ahead":2}\n\nid: 2-0\nevent: started\ndata: {'
+      return sse(chunked(bytes(frames), 8))
+    })
     const events: TurnEvent[] = []
-    expect(await createOrgbrain({ fetch: f }).ask({ message: "q" }, (e) => events.push(e))).toBe("dropped")
-    expect(events).toEqual([{ event: "message", data: { text: "half" } }])
+    expect(await createOrgbrain({ fetch: f }).ask({ message: "q" }, (e) => events.push(e))).toBe("done")
+    expect(events.map((e) => e.event)).toEqual(["queued", "started", "done"])
+    expect(calls.map((c) => c.url)).toEqual(["/api/ask", "/api/runs/r1/events", "/api/runs/r1/events"])
+    expect(new Headers(calls[2].init?.headers).get("Last-Event-ID")).toBe("1-0")
+  })
+
+  it("reattaches and stops an active run without asking again", async () => {
+    const run = { run_id: "r1", conversation_id: "c1", question: "q", status: "running" }
+    const { f, calls } = fakeFetch(({ url }) => {
+      if (url.endsWith("status=active")) return Response.json([run])
+      if (url.endsWith("cancel")) return Response.json({ ok: true })
+      return sse(chunked(bytes("id: 1-0\nevent: cancelled\ndata: {}\n\n"), 8))
+    })
+    const api = createOrgbrain({ fetch: f })
+    const [active] = await api.activeRuns()
+    await api.cancel(active.run_id)
+    expect(await api.follow(active.run_id, () => {})).toBe("aborted")
+    expect(calls[1].init?.method).toBe("POST")
+    expect(calls.map((c) => c.url)).toEqual(["/api/runs?status=active", "/api/runs/r1/cancel", "/api/runs/r1/events"])
+  })
+
+  it("reports a dropped legacy stream when there is no id to resume from", async () => {
+    const { f, calls } = runFetch(() => sse(chunked(bytes('event: message\ndata: {"text":"half"}\n\n'), 8)))
+    expect(await createOrgbrain({ fetch: f }).ask({ message: "q" }, () => {})).toBe("dropped")
+    expect(calls).toHaveLength(2)
   })
 
   it("resolves error on an error event", async () => {
-    const { f } = fakeFetch(() => sse(chunked(bytes('event: error\r\ndata: {"message": "codex exited"}\r\n\r\n'), 100)))
+    const { f } = runFetch(() => sse(chunked(bytes('event: error\r\ndata: {"message": "codex exited"}\r\n\r\n'), 100)))
     expect(await createOrgbrain({ fetch: f }).ask({ message: "q" }, () => {})).toBe("error")
   })
 
   it("resolves aborted when the caller aborts mid-stream", async () => {
     const controller = new AbortController()
     const step = bytes('event: step\r\ndata: {"kind": "tool_call", "tool": "search", "arguments": {}}\r\n\r\n')
-    const { f } = fakeFetch(({ init }) => {
+    const { f } = runFetch(({ init }) => {
       const stream = new ReadableStream<Uint8Array>({
         start(c) {
           c.enqueue(step)

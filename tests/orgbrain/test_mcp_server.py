@@ -9,7 +9,7 @@ import pytest
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 
-from orgbrain.api import run_token
+from orgbrain.runner import run_token
 from orgbrain.memory import AppStores
 from orgbrain.mcp_server import build_server, structured
 from orgbrain.refs import ref

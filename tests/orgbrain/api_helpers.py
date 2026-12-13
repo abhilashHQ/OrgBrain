@@ -3,11 +3,12 @@ import json
 import fakeredis
 import httpx
 from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.pool import StaticPool
 
 from orgbrain.api import create_app
 from orgbrain.auth import session_data
 from orgbrain.db import Base, ConversationStore, Membership, User, Workspace
+from orgbrain.runner import Runner
+from orgbrain.runtime_settings import RuntimeConfig, RuntimeSettings
 from orgbrain.runtime.events import Done, Message, ToolCall, ToolResult
 
 HIT = {"ref": "a1b2c3", "doc_id": "d1", "source": "confluence", "title": "Runbook", "snippet": "", "score": 1.0}
@@ -37,8 +38,9 @@ def parse_sse(text):
     return events
 
 
-async def app_for(runtime, *, setup=True, **kwargs):
-    engine = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+async def app_for(runtime, *, setup=True, cache=None, embed=None, db_path=None, **kwargs):
+    # Concurrent turns need separate SQLite connections for overlapping transactions.
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db_path.as_posix()}" if db_path else "sqlite+aiosqlite://")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     store = ConversationStore(engine)
@@ -50,16 +52,32 @@ async def app_for(runtime, *, setup=True, **kwargs):
             await s.flush()
             s.add(Membership(user_id="maria", workspace_id="redwood", role="admin"))
             await redis.set("session:test", session_data("maria", "redwood"))
-    return create_app(runtime, store, redis=redis, **kwargs), store
+    runtimes = RuntimeSettings(store.sessions, RuntimeConfig(), lambda cfg: runtime)
+    app = create_app(store, redis=redis, runtimes=runtimes, **kwargs)
+    app.state.runner = Runner(store, redis, runtimes, cache=cache, embed=embed, docs=kwargs.get("docs"))
+    await app.state.runner.ensure_group()
+    return app, store
 
 
-def client(app, *, signed_in=True, ip="127.0.0.1", base_url="http://t"):
+def client(app, *, signed_in=True, ip="127.0.0.1", base_url="http://t", auto_run=True):
+    async def consume(response):
+        if auto_run and response.request.url.path == "/api/ask" and response.status_code == 202:
+            await app.state.runner.consume_once()
+
     transport = httpx.ASGITransport(app=app, client=(ip, 1234))
-    return httpx.AsyncClient(transport=transport, base_url=base_url, headers={"Origin": base_url},
+    return httpx.AsyncClient(transport=transport, base_url=base_url, event_hooks={"response": [consume]},
+                             headers={"Origin": base_url},
                              cookies={"ob_session": "test"} if signed_in else {})
+
+
+async def ask_events(c, body):
+    response = await c.post("/api/ask", json=body)
+    assert response.status_code == 202, response.text
+    stream = await c.get(f"/api/runs/{response.json()['run_id']}/events")
+    assert stream.status_code == 200
+    return parse_sse(stream.text)
 
 
 async def ask(app, body):
     async with client(app) as c:
-        r = await c.post("/api/ask", json=body)
-        return r.status_code, parse_sse(r.text)
+        return await ask_events(c, body)

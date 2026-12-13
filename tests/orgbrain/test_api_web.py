@@ -21,7 +21,7 @@ def anyio_backend():
 @pytest.mark.anyio
 async def test_conversations_are_listed_for_their_owner_and_readable():
     app, _ = await app_for(FakeRuntime())
-    _, events = await ask(app, {"message": "rollback?"})
+    events = await ask(app, {"message": "rollback?"})
     cid = events[-2][1]["conversation_id"]
     async with client(app) as c:
         rows = (await c.get("/api/conversations")).json()
@@ -44,7 +44,7 @@ async def web_app(tmp_path, **kw):
     await people.replace_all(PEOPLE)
     live = make_docs(tmp_path / "live.sqlite", [("file:notes:sub/a.md", "files", "a", "notes body")])
     docs = DocReader(make_docs(tmp_path / "docstore.sqlite", [("d1", "confluence", "Runbook", "x")]), live)
-    return create_app(FakeRuntime(), store, people=people, docs=docs, redis=base.state.redis, **kw), store
+    return create_app(store, people=people, docs=docs, redis=base.state.redis, **kw), store
 
 
 @pytest.mark.anyio
@@ -120,7 +120,9 @@ async def test_settings_switch_the_runtime_for_the_next_question(monkeypatch):
     monkeypatch.delenv("ORGBRAIN_TEST_KEY", raising=False)
     base, store = await app_for(FakeRuntime())
     runtimes = RuntimeSettings(store.sessions, RuntimeConfig(), NamedRuntime)
-    app = create_app(None, store, redis=base.state.redis, runtimes=runtimes)
+    app = create_app(store, redis=base.state.redis, runtimes=runtimes)
+    app.state.runner = base.state.runner
+    app.state.runner.runtimes = runtimes
     async with client(app) as c:
         got = (await c.get("/api/settings")).json()
         assert got["runtime"]["model"] == "gpt-6-luna" and got["runtime"]["runtime"] == "codex"
@@ -128,14 +130,14 @@ async def test_settings_switch_the_runtime_for_the_next_question(monkeypatch):
         bad = await c.put("/api/settings", json={**got["runtime"], "runtime": "api", "base_url": "https://x/v1",
                                                  "api_key_env": "ORGBRAIN_TEST_KEY"})
         assert bad.status_code == 422 and "not set" in bad.json()["error"]
-    _, events = await ask(app, {"message": "q"})
+    events = await ask(app, {"message": "q"})
     assert events[-2][1]["text"] == "answered by gpt-6-luna"
     cid = events[-2][1]["conversation_id"]
     async with client(app) as c:
         ok = await c.put("/api/settings", json={**got["runtime"], "model": "gpt-6.2-sol", "effort": "medium"})
         assert ok.json()["model"] == "gpt-6.2-sol"
         assert (await c.get("/api/health")).json()["model"] == "gpt-6.2-sol"
-    _, events = await ask(app, {"message": "q2", "conversation_id": cid})
+    events = await ask(app, {"message": "q2", "conversation_id": cid})
     assert events[-2][1]["text"] == "answered by gpt-6.2-sol"
 
 
@@ -143,5 +145,6 @@ async def test_settings_switch_the_runtime_for_the_next_question(monkeypatch):
 async def test_the_event_stream_tells_proxies_not_to_compress_it():
     app, _ = await app_for(FakeRuntime())
     async with client(app) as c:
-        r = await c.post("/api/ask", json={"message": "q"})
+        run = (await c.post("/api/ask", json={"message": "q"})).json()
+        r = await c.get(f"/api/runs/{run['run_id']}/events")
     assert "no-transform" in r.headers["cache-control"]

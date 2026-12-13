@@ -23,7 +23,7 @@ A real answer takes about a minute on a laptop GPU.
 git clone https://github.com/abhilashHQ/OrgBrain.git orgbrain && cd orgbrain
 cp .env.example .env
 docker compose up -d
-docker compose run --rm api codex login --device-auth
+docker compose run --rm runner codex login --device-auth
 docker compose run --rm api orgbrain demo
 ```
 

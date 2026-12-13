@@ -78,19 +78,35 @@ services:
     image: orgbrain
     mem_limit: 768m
     command: orgbrain-api --host 0.0.0.0 ${ORGBRAIN_API_ARGS:-}
-    # Codex's read-only sandbox (bubblewrap) needs user namespaces, which Docker's default seccomp profile blocks.
-    security_opt: [seccomp=unconfined]
     environment:
       <<: *env
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ORGBRAIN_PUBLIC_URL: ${ORGBRAIN_PUBLIC_URL:-}
       ORGBRAIN_SYNCD_URL: ${ORGBRAIN_SYNCD_URL:-http://syncd:8770}
       SYNCD_INTERNAL_TOKEN: ${SYNCD_INTERNAL_TOKEN:-}
-    volumes: [data:/app/data, codex:/root/.codex]
+    volumes: [data:/app/data]
     ports: ["127.0.0.1:${ORGBRAIN_API_PORT:-8000}:8000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
+      redis: { condition: service_started }
+    restart: unless-stopped
+
+  runner:
+    image: orgbrain
+    mem_limit: 512m
+    command: orgbrain-runner ${ORGBRAIN_API_ARGS:-}
+    # Codex's read-only sandbox (bubblewrap) needs user namespaces, which Docker's default seccomp profile blocks.
+    security_opt: [seccomp=unconfined]
+    environment:
+      <<: *env
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ORGBRAIN_RUN_CONCURRENCY: ${ORGBRAIN_RUN_CONCURRENCY:-2}
+      ORGBRAIN_RUN_WORKSPACE_CONCURRENCY: ${ORGBRAIN_RUN_WORKSPACE_CONCURRENCY:-}
+    volumes: [data:/app/data, codex:/root/.codex]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
       search: { condition: service_started }
+      redis: { condition: service_started }
     restart: unless-stopped
 
   worker:

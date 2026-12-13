@@ -7,7 +7,7 @@ import pytest
 from fastapi.routing import iter_route_contexts
 from sqlalchemy import select
 
-from api_helpers import FakeRuntime, app_for, client, parse_sse
+from api_helpers import FakeRuntime, app_for, ask_events, client
 from orgbrain.auth import SESSION_TTL, token_hash
 from orgbrain.cache import SemanticCache
 from orgbrain.db import ApiToken, ConnectorSource, Conversation, Invite, Membership, Person, User, Workspace
@@ -51,9 +51,7 @@ async def switch(c, workspace_id):
 
 
 async def ask(c, question, **extra):
-    response = await c.post("/api/ask", json={"message": question, **extra})
-    assert response.status_code == 200, response.text
-    events = parse_sse(response.text)
+    events = await ask_events(c, {"message": question, **extra})
     assert events[-1][0] == "done", events
     return events[-2][1]["conversation_id"]
 

@@ -11,8 +11,8 @@ from mcp.client import streamable_http
 from qdrant_client import QdrantClient, models
 from sqlalchemy import select
 
-from api_helpers import FakeRuntime, app_for, client, parse_sse
-from orgbrain.api import RUN_TIMEOUT, run_token
+from api_helpers import FakeRuntime, app_for, ask_events, client
+from orgbrain.runner import RUN_TIMEOUT, run_token
 from orgbrain.auth import session_data
 from orgbrain.cache import SemanticCache
 from orgbrain.db import Membership, Outbox, User, Workspace, enqueue
@@ -161,7 +161,7 @@ async def test_outbox_to_mcp_and_api_isolated_for_identical_questions(corpus, mo
             assert (await c.get("/api/documents/demo")).status_code == 404
             assert (await c.get("/api/sources")).json()["corpus"] == ({"gmail": 1} if user == "alice" else {})
             for cached in (False, True):
-                events = parse_sse((await c.post("/api/ask", json={"message": "rollback?"})).text)
+                events = await ask_events(c, {"message": "rollback?"})
                 assert events[-1][0] == "done", events
                 assert events[-2][1]["text"] == answer
                 assert events[-2][1].get("from_cache", False) == cached
@@ -177,7 +177,7 @@ async def test_outbox_to_mcp_and_api_isolated_for_identical_questions(corpus, mo
         writer.upsert(NewDoc("gmail:c:1", "gmail", "secret", "rollback secret", "team", ["user:bob"]))
         c.cookies.set("ob_session", "alice")
         llm.replies.extend([reply(tool="search", args={"query": "rollback"}), reply(content="revoked")])
-        events = parse_sse((await c.post("/api/ask", json={"message": "rollback?"})).text)
+        events = await ask_events(c, {"message": "rollback?"})
         assert events[-2][1]["text"] == "revoked"
     assert "rollback secret" in llm.sent[1][-1]["content"]
     assert json.loads(llm.sent[3][-1]["content"])["results"] == []
@@ -212,9 +212,9 @@ async def test_private_tool_context_is_inherited_by_memory_on_approval(corpus, t
 
 @pytest.mark.anyio
 async def test_run_token_is_deleted_on_timeout(monkeypatch):
-    from orgbrain import api
+    from orgbrain import runner
 
-    monkeypatch.setattr(api, "RUN_TIMEOUT", 0)
+    monkeypatch.setattr(runner, "RUN_TIMEOUT", 0)
     redis = fakeredis.aioredis.FakeRedis()
     with pytest.raises(TimeoutError):
         async with run_token(redis, "c", ALICE, "alice"):
@@ -250,6 +250,8 @@ async def test_slack_run_tokens_and_thread_sessions_follow_the_current_participa
 
     runtime = Inspect()
     app, store = await app_for(runtime)
+    async with store.sessions.begin() as session:
+        session.add(Workspace(id="team", slug="team", name="Team", kind="team"))
     redis = app.state.redis
     async with client(app, signed_in=False) as c:
         slack = OrgbrainApi("http://t", redis, "team", c)

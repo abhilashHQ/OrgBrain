@@ -5,14 +5,14 @@ them on the Settings page while the stack runs.
 
 ## codex cli on a chatgpt plan (the default)
 
-The api container runs Codex CLI 0.170 against your ChatGPT plan. Log in once inside the stack:
+The runner container runs Codex CLI 0.170 against your ChatGPT plan. Log in once inside the stack:
 
 ```
-docker compose run --rm api codex login --device-auth
+docker compose run --rm runner codex login --device-auth
 ```
 
 It prints a link and a code; sign in with ChatGPT and enter the code. The login lives in the `codex` volume, which the
-api and the Slack bot share. It's kept apart from any Codex you use on your machine on purpose: a Codex home written by
+runner and the Slack bot share. It's kept apart from any Codex you use on your machine on purpose: a Codex home written by
 another Codex install (the Windows desktop app, for one) can't be read by the Linux CLI, and follow-up questions then
 fail with `thread/resume failed`.
 
@@ -29,7 +29,7 @@ Using a personal ChatGPT plan to run a bot for a team is between you and OpenAI'
 
 The built-in runtime is a small tool loop over the chat completions API, so it works with OpenAI, OpenRouter, a vLLM or
 Ollama server, or anything else that speaks that API and supports tool calls. To make it the default, set this in
-`.env` and restart the api:
+`.env` and restart the api and runner.
 
 ```
 ORGBRAIN_API_ARGS=--runtime api --base-url https://openrouter.ai/api/v1 --model openai/gpt-5-mini
@@ -37,8 +37,8 @@ OPENAI_API_KEY=sk-...
 ```
 
 Or pick "api" on the Settings page and fill in the base url, the model and the name of the env var that holds the key.
-orgbrain stores only the variable's name, never the key. Compose passes `OPENAI_API_KEY` to the api container; a key
-under another name needs a line in the api service's `environment`.
+orgbrain stores only the variable's name, never the key. Compose passes `OPENAI_API_KEY` to the api for
+settings validation and to the runner for model calls. Add custom key names to both services' `environment`.
 
 This runtime is covered by unit tests with a scripted fake client. It hasn't been run end to end against a real provider yet.
 
