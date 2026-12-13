@@ -12,7 +12,7 @@ import sys
 from prometheus_client import Counter, Histogram, start_http_server
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
-from sqlalchemy import func, select, tuple_, update
+from sqlalchemy import delete, func, select, tuple_, update
 
 from orgbrain.config import redis_client
 from orgbrain.db import Document, Outbox
@@ -109,7 +109,7 @@ async def consume_once(redis: Redis, writer, sessions, on_indexed=None, consumer
                 raise
             log.warning("batch indexing failed, retrying individually: %r", exc)
 
-    ack, indexed, dead = [], [], []
+    ack, indexed, dead, purged = [], [], [], []
     kinds = {fields["doc_id"]: fields["kind"] for _, fields in entries}
     for doc_id, ids in grouped.items():
         row = rows.get(doc_id)
@@ -122,6 +122,8 @@ async def consume_once(redis: Redis, writer, sessions, on_indexed=None, consumer
                     vec = await asyncio.to_thread(writer.delete, doc_id, scope)
                     if on_indexed:
                         await on_indexed(doc_id, vec, scope)
+                if row is not None:
+                    purged.append(doc_id)
                 DELETED.inc()
             elif row.content_hash == row.indexed_hash:
                 SKIPPED.inc()
@@ -143,6 +145,11 @@ async def consume_once(redis: Redis, writer, sessions, on_indexed=None, consumer
             log.error("entry %s (%s) dead-lettered to %s: %r", entry_id, doc_id, DEAD, exc)
         ack.extend(ids)
 
+    if purged:
+        # A tombstone has done its job once its vectors are gone; keeping it would keep the deleted text forever.
+        # The deleted_at guard spares a document that was re-synced after the tombstone was read.
+        async with sessions.begin() as session:
+            await session.execute(delete(Document).where(Document.id.in_(purged), Document.deleted_at.is_not(None)))
     if indexed:
         async with sessions.begin() as session:
             await session.execute(update(Document).where(Document.deleted_at.is_(None),

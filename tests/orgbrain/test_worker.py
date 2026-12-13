@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime
 import sqlite3
 
@@ -81,6 +82,28 @@ async def test_syncd_delete_is_scoped_from_the_persisted_document():
     await relay_once(sm, redis)
     assert await consume_once(redis, writer, sm, block_ms=10) == 1
     assert writer.calls == [("delete", "fake:c:1", "team")]
+    async with sm() as s:
+        assert await s.get(Document, "fake:c:1") is None, "a processed tombstone must not keep the deleted text"
+    await sm.kw["bind"].dispose()
+
+
+@pytest.mark.anyio
+async def test_a_document_resynced_after_its_tombstone_survives_the_purge():
+    sm, redis = await sessions(), fakeredis.aioredis.FakeRedis(decode_responses=True)
+    async with sm.begin() as s:
+        s.add(Document(id="fake:c:2", workspace_id="team", source="fake", external_id="2", title="t", body="b",
+                       content_hash="hash", visibility="owner", principals=["user:a"], deleted_at=datetime.now(UTC)))
+        s.add(Outbox(kind="delete", doc_id="fake:c:2", payload={}))
+    await ensure_group(redis)
+    await relay_once(sm, redis)
+
+    async def resync_between_delete_and_purge(doc_id, vec, scope):
+        async with sm.begin() as s:
+            (await s.get(Document, doc_id)).deleted_at = None
+
+    assert await consume_once(redis, FakeWriter(), sm, resync_between_delete_and_purge, block_ms=10) == 1
+    async with sm() as s:
+        assert (await s.get(Document, "fake:c:2")).body == "b"
     await sm.kw["bind"].dispose()
 
 
