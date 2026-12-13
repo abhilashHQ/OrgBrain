@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 
 from sqlalchemy import func, select
 
-from orgbrain.db import ConnectorSource, SourceFile, enqueue
+from orgbrain.db import ConnectorSource, SourceFile, delete_document, upsert_document
 from orgbrain.sources import Source
 
 SUFFIXES = {".md", ".txt", ".pdf", ".docx"}
@@ -74,8 +74,7 @@ async def sync_folder(sessions, source_id: str, root: Path, workspace_id: str = 
         doc_id = f"file:{source_id}:{rel}"
         async with sessions.begin() as s:
             await s.merge(SourceFile(source_id=source_id, rel_path=str(rel), doc_id=doc_id, sha256=sha))
-            enqueue(s, "upsert", doc_id, {"source": source_for(rel), "title": rel.name, "content": content},
-                    workspace_id=workspace_id)
+            await upsert_document(s, doc_id, source_for(rel), rel.name, content, workspace_id=workspace_id)
         if str(rel) in known:
             report.updated += 1
         else:
@@ -83,7 +82,7 @@ async def sync_folder(sessions, source_id: str, root: Path, workspace_id: str = 
     for rel in known.keys() - seen:
         async with sessions.begin() as s:
             row = await s.get(SourceFile, (source_id, rel))
-            enqueue(s, "delete", row.doc_id, workspace_id=workspace_id)
+            await delete_document(s, row.doc_id, workspace_id)
             await s.delete(row)
         report.deleted += 1
     async with sessions.begin() as s:

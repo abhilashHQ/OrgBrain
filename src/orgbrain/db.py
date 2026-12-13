@@ -1,4 +1,6 @@
-from datetime import datetime
+import hashlib
+import json
+from datetime import UTC, datetime
 
 from sqlalchemy import (JSON, BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Identity, Index, Integer,
                         LargeBinary, PrimaryKeyConstraint, String, Text, UniqueConstraint, func, select)
@@ -254,10 +256,45 @@ class SlackEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-def enqueue(session, kind: str, doc_id: str, payload: dict | None = None, *, workspace_id: str = "redwood") -> None:
-    payload = {**(payload or {}), "workspace_id": workspace_id}
-    payload.setdefault("principals", [f"ws:{workspace_id}"])
-    session.add(Outbox(kind=kind, doc_id=doc_id, payload=payload))
+def document_hash(title, body, url, author, visibility, principals) -> str:
+    # Match syncd's encoding/json, including its HTML and line separator escapes.
+    fields = [title, body, url or "", author or "", visibility, principals]
+    encoded = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+    for char in "<>&\u2028\u2029":
+        encoded = encoded.replace(char, f"\\u{ord(char):04x}")
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+async def upsert_document(session, doc_id: str, source: str, title: str, body: str, *, workspace_id: str = "redwood",
+                          owner: str | None = None, url: str | None = None, author: str | None = None) -> None:
+    visibility = "owner" if owner else "workspace"
+    principals = [f"user:{owner}" if owner else f"ws:{workspace_id}"]
+    digest = document_hash(title, body, url, author, visibility, principals)
+    doc = await session.get(Document, doc_id, with_for_update=True)
+    if doc is None:
+        doc = Document(id=doc_id, workspace_id=workspace_id, external_id=doc_id, source=source)
+        session.add(doc)
+    elif doc.workspace_id != workspace_id or doc.connection_id is not None:
+        raise ValueError("document belongs to another workspace or connection")
+    elif doc.deleted_at is None and doc.content_hash == digest:
+        return
+    doc.title, doc.body, doc.url, doc.author = title, body, url, author
+    doc.visibility, doc.principals = visibility, principals
+    doc.updated_at, doc.content_hash = datetime.now(UTC), digest
+    doc.deleted_at = doc.indexed_hash = None
+    session.add(Outbox(kind="upsert", doc_id=doc_id))
+
+
+async def delete_document(session, doc_id: str, workspace_id: str) -> None:
+    doc = await session.get(Document, doc_id, with_for_update=True)
+    if doc is not None:
+        if doc.workspace_id != workspace_id or doc.connection_id is not None:
+            raise ValueError("document belongs to another workspace or connection")
+        if doc.deleted_at is not None:
+            return
+        doc.deleted_at, doc.indexed_hash = datetime.now(UTC), None
+    # Even a legacy document without a recoverable body may still be indexed.
+    session.add(Outbox(kind="delete", doc_id=doc_id))
 
 
 class ConversationStore:

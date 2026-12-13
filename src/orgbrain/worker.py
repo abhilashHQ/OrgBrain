@@ -5,13 +5,14 @@
 
 import argparse
 import asyncio
-import json
 import logging
+import os
 import sys
 
+from prometheus_client import Counter, Histogram, start_http_server
 from redis.asyncio import Redis
 from redis.exceptions import ResponseError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, tuple_, update
 
 from orgbrain.db import Document, Outbox
 from orgbrain.index_writer import IndexWriter, NewDoc
@@ -20,6 +21,13 @@ from orgbrain.scope import Scope
 STREAM, GROUP = "orgbrain:ingest", "workers"
 DEAD, ATTEMPTS, MAX_ATTEMPTS = "orgbrain:ingest:dead", "orgbrain:ingest:attempts", 3
 log = logging.getLogger("orgbrain.worker")
+
+
+INDEXED = Counter("orgbrain_worker_indexed", "Documents indexed")
+SKIPPED = Counter("orgbrain_worker_skipped_unchanged", "Documents already indexed")
+DELETED = Counter("orgbrain_worker_deleted", "Documents removed or already absent")
+DEAD_LETTERED = Counter("orgbrain_worker_dead_lettered", "Documents moved to the dead-letter stream")
+BATCH_SIZE = Histogram("orgbrain_worker_batch_size", "Stream entries per batch", buckets=(1, 2, 4, 8, 16, 32, 64, 128))
 
 
 def is_transient(e: BaseException) -> bool:
@@ -42,17 +50,12 @@ def is_transient(e: BaseException) -> bool:
 
 async def relay_once(sessions, redis: Redis, batch: int = 100) -> int:
     async with sessions.begin() as s:
-        rows = (await s.execute(select(Outbox).where(Outbox.published_at.is_(None)).order_by(Outbox.id).limit(batch))).scalars().all()
-        for r in rows:
-            payload = r.payload
-            # syncd tombstones carry only an id. The document remains in Postgres after deletion.
-            if r.kind == "delete" and not payload:
-                row = (await s.execute(select(Document.workspace_id, Document.principals)
-                                       .where(Document.id == r.doc_id))).one_or_none()
-                if row:
-                    payload = {"workspace_id": row.workspace_id, "principals": row.principals}
-            await redis.xadd(STREAM, {"outbox_id": r.id, "kind": r.kind, "doc_id": r.doc_id, "payload": json.dumps(payload)})
-            r.published_at = func.now()
+        rows = (await s.execute(select(Outbox.id, Outbox.kind, Outbox.doc_id).where(Outbox.published_at.is_(None))
+                                .order_by(Outbox.id).limit(batch).with_for_update())).all()
+        for row in rows:
+            await redis.xadd(STREAM, {"kind": row.kind, "doc_id": row.doc_id})
+        if rows:
+            await s.execute(update(Outbox).where(Outbox.id.in_([row.id for row in rows])).values(published_at=func.now()))
     return len(rows)
 
 
@@ -64,45 +67,95 @@ async def ensure_group(redis: Redis) -> None:
             raise
 
 
-def _apply(writer: IndexWriter, fields: dict) -> tuple[Scope, list[float] | None]:
-    p = json.loads(fields["payload"])
-    scope = Scope.from_payload(p)
-    if fields["kind"] == "delete":
-        return scope, writer.delete(fields["doc_id"], scope)
-    doc = NewDoc(fields["doc_id"], p["source"], p["title"], p["content"], scope.workspace_id, list(scope.principals))
-    return scope, writer.upsert(doc)
+def _upsert(writer: IndexWriter, rows: list[Document]) -> dict[str, list[float]]:
+    docs = []
+    for row in rows:
+        scope = Scope.from_payload({"workspace_id": row.workspace_id, "principals": row.principals})
+        docs.append(NewDoc(row.id, row.source, row.title, row.body, scope.workspace_id, list(scope.principals)))
+    return writer.upsert_many(docs)
 
 
-async def consume_once(redis: Redis, writer, on_indexed=None, consumer: str = "worker-1", block_ms: int = 5000) -> int:
-    """Index pending entries first, then new ones, in stream order; returns how many were acked. A transient failure
-    is raised with the entry left pending and uncounted. Any other failure counts an attempt and stops the batch, so
-    later events for the same doc never overtake it; on the third attempt the entry moves to the dead-letter stream."""
-    done = 0
+async def consume_once(redis: Redis, writer, sessions, on_indexed=None, consumer: str = "worker-1",
+                       block_ms: int = 5000) -> int:
+    """Drain pending work first. The document row supersedes even a stale delete in the stream."""
+    batch = int(os.getenv("ORGBRAIN_WORKER_BATCH", "32"))
     for start, block in (("0", None), (">", block_ms)):
-        resp = await redis.xreadgroup(GROUP, consumer, {STREAM: start}, count=10, block=block)
-        for _, entries in resp or []:
-            for entry_id, fields in entries:
-                try:
-                    scope, vec = await asyncio.to_thread(_apply, writer, fields)
+        resp = await redis.xreadgroup(GROUP, consumer, {STREAM: start}, count=batch, block=block)
+        if resp and resp[0][1]:
+            entries = resp[0][1]
+            break
+    else:
+        return 0
+
+    BATCH_SIZE.observe(len(entries))
+    # Keep every id for acknowledgement, in order of each document's last event.
+    grouped = {}
+    for entry_id, fields in entries:
+        doc_id = fields["doc_id"]
+        ids = grouped.pop(doc_id, [])
+        ids.append(entry_id)
+        grouped[doc_id] = ids
+    async with sessions() as session:
+        rows = {row.id: row for row in await session.scalars(select(Document).where(Document.id.in_(grouped.keys())))}
+    changed = [rows[key] for key in grouped if key in rows and rows[key].deleted_at is None
+               and rows[key].content_hash != rows[key].indexed_hash]
+    vectors = None
+    if len(changed) > 1:
+        try:
+            vectors = await asyncio.to_thread(_upsert, writer, changed)
+        except Exception as exc:
+            if is_transient(exc):
+                raise
+            log.warning("batch indexing failed, retrying individually: %r", exc)
+
+    ack, indexed, dead = [], [], []
+    kinds = {fields["doc_id"]: fields["kind"] for _, fields in entries}
+    for doc_id, ids in grouped.items():
+        row = rows.get(doc_id)
+        try:
+            if row is None or row.deleted_at is not None:
+                # Missing legacy rows have no trustworthy workspace in the stream.
+                scope = (Scope.from_payload({"workspace_id": row.workspace_id, "principals": row.principals})
+                         if row else await asyncio.to_thread(writer.indexed_scope, doc_id))
+                if scope:
+                    vec = await asyncio.to_thread(writer.delete, doc_id, scope)
                     if on_indexed:
-                        await on_indexed(fields["doc_id"], vec, scope)
-                except Exception as e:
-                    if is_transient(e):
-                        raise
-                    n = await redis.hincrby(ATTEMPTS, entry_id, 1)
-                    if n < MAX_ATTEMPTS:
-                        log.warning("entry %s (%s) failed, attempt %d of %d: %r", entry_id, fields.get("doc_id"), n,
-                                    MAX_ATTEMPTS, e)
-                        return done
-                    await redis.xadd(DEAD, {**fields, "entry_id": entry_id, "error": repr(e)[:2000]})
-                    log.error("entry %s (%s) dead-lettered to %s after %d attempts: %r", entry_id, fields.get("doc_id"),
-                              DEAD, n, e)
-                await redis.xack(STREAM, GROUP, entry_id)
-                await redis.hdel(ATTEMPTS, entry_id)
-                done += 1
-        if done:
-            return done
-    return done
+                        await on_indexed(doc_id, vec, scope)
+                DELETED.inc()
+            elif row.content_hash == row.indexed_hash:
+                SKIPPED.inc()
+            else:
+                result = vectors if vectors is not None else await asyncio.to_thread(_upsert, writer, [row])
+                if on_indexed:
+                    await on_indexed(doc_id, result[doc_id], Scope(row.workspace_id, tuple(row.principals)))
+                indexed.append((doc_id, row.content_hash))
+                INDEXED.inc()
+        except Exception as exc:
+            if is_transient(exc):
+                raise
+            entry_id = ids[-1]
+            attempts = await redis.hincrby(ATTEMPTS, entry_id, 1)
+            if attempts < MAX_ATTEMPTS:
+                log.warning("entry %s (%s) failed, attempt %d of %d: %r", entry_id, doc_id, attempts, MAX_ATTEMPTS, exc)
+                break
+            dead.append({"kind": kinds[doc_id], "doc_id": doc_id, "entry_id": entry_id, "error": repr(exc)[:2000]})
+            log.error("entry %s (%s) dead-lettered to %s: %r", entry_id, doc_id, DEAD, exc)
+        ack.extend(ids)
+
+    if indexed:
+        async with sessions.begin() as session:
+            await session.execute(update(Document).where(Document.deleted_at.is_(None),
+                                  tuple_(Document.id, Document.content_hash).in_(indexed))
+                                  .values(indexed_hash=Document.content_hash))
+    if ack:
+        async with redis.pipeline() as pipe:
+            for fields in dead:
+                pipe.xadd(DEAD, fields)
+            pipe.xack(STREAM, GROUP, *ack)
+            pipe.hdel(ATTEMPTS, *ack)
+            await pipe.execute()
+        DEAD_LETTERED.inc(len(dead))
+    return len(ack)
 
 
 async def forever(step, what: str, sleep=asyncio.sleep, first: float = 2.0, cap: float = 60.0) -> None:
@@ -127,6 +180,7 @@ async def run(settings, consumer: str) -> None:
     from orgbrain.models_client import ModelsClient
     from orgbrain.waiting import wait_for
 
+    start_http_server(int(os.getenv("ORGBRAIN_WORKER_METRICS_PORT", "8002")))
     sessions = async_sessionmaker(create_async_engine(settings.database_url), expire_on_commit=False)
     redis = Redis.from_url(settings.redis_url, decode_responses=True, socket_timeout=30)
     models_ = ModelsClient(settings.models_url)
@@ -148,7 +202,7 @@ async def run(settings, consumer: str) -> None:
             await asyncio.sleep(1)
 
     async def consume():
-        await consume_once(redis, writer, on_indexed, consumer)
+        await consume_once(redis, writer, sessions, on_indexed, consumer)
 
     await asyncio.gather(forever(relay, "outbox relay"), forever(consume, "ingest"))
 

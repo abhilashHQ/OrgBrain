@@ -5,7 +5,7 @@ import pytest
 from qdrant_client import QdrantClient
 
 from orgbrain.fts import PhraseIndex, build
-from orgbrain.index_writer import IndexWriter, NewDoc
+from orgbrain.index_writer import EMBED_BATCH, IndexWriter, NewDoc
 from orgbrain.qdrant_store import CHUNKS, QdrantSearch, ensure_collections
 from orgbrain.scope import REDWOOD
 
@@ -37,6 +37,39 @@ def stores(tmp_path):
     client = QdrantClient(":memory:")
     ensure_collections(client, dim=4)
     return client, docstore, fts, tmp_path / "live" / "live.sqlite"
+
+
+def test_upsert_many_batches_chunks_and_preserves_doc_boundaries(stores, monkeypatch):
+    from unittest.mock import Mock
+
+    from prometheus_client import REGISTRY
+
+    client, docstore, fts, live = stores
+    models = FakeModels()
+    monkeypatch.setattr(models, "embed_documents", Mock(wraps=models.embed_documents))
+    monkeypatch.setattr(client, "upsert", Mock(wraps=client.upsert))
+    writer = IndexWriter(client, models, 10, live)
+    docs = [NewDoc(str(i), "files", "plan", "hello", "redwood", ["ws:redwood"]) for i in range(EMBED_BATCH)]
+    docs[0].content = "long " * 700
+    docs[-1] = NewDoc("private", "files", "notes", "secret", "team", ["user:a"])
+    count = REGISTRY.get_sample_value("orgbrain_worker_embed_seconds_count")
+    assert writer.upsert_many([]) == {}
+    vectors = writer.upsert_many(docs)
+    assert models.embed_documents.call_count == 2 < len(docs)
+    assert REGISTRY.get_sample_value("orgbrain_worker_embed_seconds_count") == count + 2
+    assert client.upsert.call_count == 2
+    assert vectors["0"][-1] == 0 and vectors["1"][-1] > 1
+    assert writer.indexed_scope("private").principals == ("user:a",)
+    assert writer.indexed_scope("missing") is None
+    assert client.count(CHUNKS).count > len(docs)
+    docs[0].content = "short"
+    writer.upsert_many(docs)
+    assert client.count(CHUNKS).count == len(docs)
+    assert writer.db.execute("SELECT count(*) FROM fts WHERE fts MATCH 'long'").fetchone() == (0,)
+    with writer.db:
+        writer.db.execute("DELETE FROM docs WHERE doc_id = 'private'")
+    assert writer.indexed_scope("private").principals == ("user:a",)
+    writer.db.close()
 
 
 def test_upsert_makes_a_doc_searchable_everywhere_and_delete_removes_it(stores):

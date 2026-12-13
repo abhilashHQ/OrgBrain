@@ -228,8 +228,7 @@ func TestSkipDeleteAndRestore(t *testing.T) {
 	f.runLane(t, backfill)
 	f.check(t, `SELECT count(*)=1 FROM outbox`)
 	f.check(t, `SELECT content_hash=indexed_hash FROM documents`)
-	f.check(t, `SELECT o.kind='upsert' AND o.payload::jsonb=jsonb_build_object('source',d.source,'title',d.title,'content',d.body,
-        'workspace_id',d.workspace_id,'principals',d.principals)
+	f.check(t, `SELECT o.kind='upsert' AND o.payload::jsonb='{}'::jsonb
         AND d.id='fake:'||d.connection_id||':1' AND d.principals=ARRAY['ws:redwood'] FROM outbox o JOIN documents d ON d.id=o.doc_id`)
 	f.action(t, "POST", "/sync", 204)
 	var changes page

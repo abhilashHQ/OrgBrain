@@ -29,7 +29,7 @@ async def test_first_time_only_once():
 async def test_messages_accumulate_into_one_thread_document():
     from sqlalchemy import select
 
-    from orgbrain.db import ConnectorSource, Outbox
+    from orgbrain.db import ConnectorSource, Document, Outbox
     from orgbrain.slack.sync import index_message, thread_doc_id
 
     sm = await sessions()
@@ -39,10 +39,10 @@ async def test_messages_accumulate_into_one_thread_document():
     await index_message(sm, "C1", "eng-runtime", "1.0", "Kevin Wu", "rolling back the driver now")
     async with sm() as s:
         rows = (await s.execute(select(Outbox).order_by(Outbox.id))).scalars().all()
-    assert [r.doc_id for r in rows] == [thread_doc_id("C1", "1.0")] * 2
-    assert rows[-1].payload == {"source": "slack", "title": "eng-runtime",
-                                "workspace_id": "redwood", "principals": ["ws:redwood"],
-                                "content": "Maya Patel: p99 is up 3x since the driver rollout\nKevin Wu: rolling back the driver now"}
+        doc = await s.get(Document, thread_doc_id("C1", "1.0"))
+    assert [(r.doc_id, r.payload) for r in rows] == [(doc.id, {})] * 2
+    assert doc.source == "slack" and doc.title == "eng-runtime" and doc.principals == ["ws:redwood"]
+    assert doc.body == "Maya Patel: p99 is up 3x since the driver rollout\nKevin Wu: rolling back the driver now"
 
 
 class BackfillClient:
@@ -74,21 +74,21 @@ class BackfillClient:
 async def test_backfill_indexes_human_messages_once():
     from sqlalchemy import select
 
-    from orgbrain.db import Outbox
+    from orgbrain.db import Document, Outbox
     from orgbrain.slack.sync import backfill, thread_doc_id
 
     sm = await sessions()
     assert await backfill(BackfillClient(), sm, pause=0) == 3
     assert await backfill(BackfillClient(), sm, pause=0) == 0
     async with sm() as s:
-        rows = (await s.execute(select(Outbox).order_by(Outbox.id))).scalars().all()
-    latest = {r.doc_id: r.payload["content"] for r in rows}
+        latest = {doc.id: doc.body for doc in await s.scalars(select(Document))}
+        assert len((await s.scalars(select(Outbox))).all()) == 3
     assert latest == {thread_doc_id("C1", "1.0"): "Maya Patel: who owns acme?\nKevin Wu: Kevin does",
                       thread_doc_id("C1", "2.0"): "Kevin Wu: acme renewal moved to Thursday"}
     assert await backfill(BackfillClient(), sm, pause=0, workspace_id="team") == 3
     async with sm() as s:
         rows = (await s.scalars(select(Outbox).where(Outbox.doc_id == thread_doc_id("C1", "1.0", "team"))
                                 .order_by(Outbox.id))).all()
-        assert len(rows) == 2 and rows[-1].payload["workspace_id"] == "team"
-        assert rows[-1].payload["principals"] == ["ws:team"]
-        assert rows[-1].payload["content"] == latest[thread_doc_id("C1", "1.0")]
+        doc = await s.get(Document, rows[-1].doc_id)
+        assert len(rows) == 2 and doc.workspace_id == "team" and doc.principals == ["ws:team"]
+        assert doc.body == latest[thread_doc_id("C1", "1.0")]

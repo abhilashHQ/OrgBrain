@@ -66,8 +66,8 @@ async def sources_overview(sessions, docs, scope: Scope) -> dict:
         files = {}
         for c in connectors:
             files[c.id] = list((await s.execute(select(SourceFile.doc_id).where(SourceFile.source_id == c.id))).scalars())
-        pending = await s.scalar(select(func.count()).select_from(Outbox).where(Outbox.published_at.is_(None),
-                                 func.coalesce(Outbox.payload["workspace_id"].as_string(), "redwood") == workspace_id))
+        pending = await s.scalar(select(func.count()).select_from(Outbox).join(Document, Document.id == Outbox.doc_id)
+                                 .where(Outbox.published_at.is_(None), Document.workspace_id == workspace_id))
         memories = await s.scalars(select(Memory.id).where(Memory.workspace_id == workspace_id, Memory.status == "approved"))
         live_ids = {f"memory:{mid}" for mid in memories}
         for ids in files.values():

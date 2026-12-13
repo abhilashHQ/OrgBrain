@@ -97,10 +97,7 @@ func TestUnchangedSkipsWrite(t *testing.T) {
 	if contentHash(private) == hash {
 		t.Fatal("access change ignored")
 	}
-	payload := upsertPayload(job, private)
-	principals, ok := payload["principals"].([]string)
-	if len(payload) != 5 || payload["content"] != private.Body || payload["title"] != private.Title || payload["source"] != "fake" ||
-		payload["workspace_id"] != "redwood" || !ok || len(principals) != 1 || principals[0] != "user:alice" {
+	if payload := upsertPayload(); payload == nil || len(payload) != 0 {
 		t.Fatalf("wrong outbox payload %v", payload)
 	}
 }

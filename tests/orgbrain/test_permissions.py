@@ -15,7 +15,7 @@ from api_helpers import FakeRuntime, app_for, ask_events, client
 from orgbrain.runner import RUN_TIMEOUT, run_token
 from orgbrain.auth import session_data
 from orgbrain.cache import SemanticCache
-from orgbrain.db import Membership, Outbox, User, Workspace, enqueue
+from orgbrain.db import Document, Membership, Outbox, User, Workspace, upsert_document
 from orgbrain.docs import DocReader
 from orgbrain.fts import PhraseIndex, build, ensure_live
 from orgbrain.index_writer import IndexWriter, NewDoc
@@ -137,12 +137,11 @@ async def test_outbox_to_mcp_and_api_isolated_for_identical_questions(corpus, mo
             session.add(User(id=user, name=user, email=f"{user}@example.com", password_hash="unused"))
             session.add(Membership(workspace_id="team", user_id=user, role="admin"))
             await app.state.redis.set(f"session:{user}", session_data(user, "team"))
-        enqueue(session, "upsert", "gmail:c:1", {"source": "gmail", "title": "secret", "content": "rollback secret",
-                                                "principals": ["user:alice"]}, workspace_id="team")
+        await upsert_document(session, "gmail:c:1", "gmail", "secret", "rollback secret", owner="alice", workspace_id="team")
     stream = fakeredis.aioredis.FakeRedis(decode_responses=True)
     await ensure_group(stream)
     assert await relay_once(store.sessions, stream) == 1
-    assert await consume_once(stream, writer, block_ms=5) == 1
+    assert await consume_once(stream, writer, store.sessions, block_ms=5) == 1
     backend = Future()
     backend.set_result(search)
     server = build_server(backend, AppStores(MemoryStore(store.sessions), redis=app.state.redis))
@@ -206,7 +205,8 @@ async def test_private_tool_context_is_inherited_by_memory_on_approval(corpus, t
     await memories.decide(memory["id"], "approve", "maria")
     async with store.sessions() as s:
         row = (await s.scalars(select(Outbox))).one()
-        assert row.payload["principals"] == ["user:maria"]
+        doc = await s.get(Document, row.doc_id)
+        assert row.payload == {} and doc.principals == ["user:maria"] and doc.visibility == "owner"
     await store.sessions.kw["bind"].dispose()
 
 

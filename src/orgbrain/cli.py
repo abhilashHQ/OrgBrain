@@ -32,6 +32,12 @@ def parser() -> argparse.ArgumentParser:
     d.add_argument("--force", action="store_true", help="replace an index that's already loaded")
     d.add_argument("--keep-download", action="store_true", help="keep the downloaded files afterwards")
     sub.add_parser("demo-scope", help="assign missing permissions on the Redwood Qdrant index")
+    r = sub.add_parser("reindex", help="rebuild indexes from stored documents",
+                       description="Queue live documents without vendor calls. Redwood's shipped snapshot is excluded "
+                                   "because it is absent from the documents table.")
+    r.add_argument("--workspace", metavar="ID")
+    r.add_argument("--source", metavar="NAME")
+    r.add_argument("--all", action="store_true", help="reindex every workspace and source")
     c = sub.add_parser("connect", help="add a source")
     kinds = c.add_subparsers(dest="kind", required=True)
     f = kinds.add_parser("folder")
@@ -120,6 +126,39 @@ def probes(settings: Settings) -> dict[str, Callable[[], Awaitable[str]]]:
             "api": lambda: http_ok(f"{settings.api_url}/api/health")}
 
 
+async def reindex(database_url: str, workspace: str | None, source: str | None) -> None:
+    from sqlalchemy import insert, select, update
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from orgbrain.db import Document, Outbox
+
+    query = select(Document.id).where(Document.deleted_at.is_(None)).order_by(Document.id).limit(1000).with_for_update()
+    if workspace:
+        query = query.where(Document.workspace_id == workspace)
+    if source:
+        query = query.where(Document.source == source)
+
+    engine = create_async_engine(database_url)
+    total = batches = 0
+    try:
+        page = query
+        while True:
+            async with engine.begin() as conn:
+                ids = (await conn.scalars(page)).all()
+                if not ids:
+                    break
+                await conn.execute(update(Document).where(Document.id.in_(ids)).values(indexed_hash=None))
+                await conn.execute(insert(Outbox), [{"kind": "upsert", "doc_id": doc_id} for doc_id in ids])
+            total += len(ids)
+            batches += 1
+            if len(ids) < 1000:
+                break
+            page = query.where(Document.id > ids[-1])
+    finally:
+        await engine.dispose()
+    print(f"Queued documents: {total}, batches: {batches}")
+
+
 async def _status(settings: Settings) -> int:
     down = 0
     for name, probe in probes(settings).items():
@@ -140,6 +179,11 @@ def main(argv: list[str] | None = None) -> int:
         return demo(a, settings)
     if a.cmd == "demo-scope":
         demo_scope(settings.qdrant_url)
+        return 0
+    if a.cmd == "reindex":
+        if a.all == bool(a.workspace or a.source):
+            parser().error("reindex requires --workspace and/or --source, or --all alone")
+        asyncio.run(reindex(settings.database_url, a.workspace, a.source))
         return 0
     if a.cmd == "connect":
         asyncio.run(folder_run(settings.database_url, a.path, a.name, a.watch))

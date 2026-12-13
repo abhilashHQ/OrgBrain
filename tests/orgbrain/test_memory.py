@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from orgbrain.db import Base, ConversationStore, Membership, Outbox, Person, User
+from orgbrain.db import Base, ConversationStore, Document, Membership, Outbox, Person, User
 from orgbrain.memory import MemoryStore
 
 
@@ -38,9 +38,10 @@ async def test_only_admins_decide_and_approval_indexes_the_memory():
     await mem.decide(mid, "forget", "maria")
     async with sm() as s:
         rows = [(o.kind, o.doc_id, o.payload) for o in (await s.execute(select(Outbox).order_by(Outbox.id))).scalars()]
-    assert rows[0][:2] == ("upsert", f"memory:{mid}") and rows[0][2]["source"] == "memory"
-    assert rows[0][2]["content"].startswith("Deploy freeze starts Dec 15\n\nProposed by Sam Ortiz, approved by Maria Lopez")
-    assert rows[1] == ("delete", f"memory:{mid}", {"workspace_id": "redwood", "principals": ["ws:redwood"]})
+        doc = await s.get(Document, f"memory:{mid}")
+    assert rows == [("upsert", doc.id, {}), ("delete", doc.id, {})]
+    assert doc.source == "memory" and doc.deleted_at and doc.principals == ["ws:redwood"]
+    assert doc.body.startswith("Deploy freeze starts Dec 15\n\nProposed by Sam Ortiz, approved by Maria Lopez")
 
 
 @pytest.mark.anyio

@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import aliased
 
-from orgbrain.db import Membership, Memory, Person, User, enqueue
+from orgbrain.db import Membership, Memory, Person, User, delete_document, upsert_document
 
 MOVES = {("pending", "approve"): "approved", ("pending", "reject"): "rejected", ("approved", "forget"): "forgotten"}
 
@@ -68,17 +68,16 @@ class MemoryStore:
                 raise ValueError(f"cannot {action} a {m.status} memory")
             m.status, m.decided_by, m.decided_at = new, user_id, datetime.now(UTC)
             doc_id = f"memory:{m.id}"
-            access = {"principals": [f"user:{m.proposed_by}"]} if m.private_context else {}
             proposer = await s.get(User, m.proposed_by) if m.proposed_by else None
             if not proposer and m.proposed_by:
                 proposer = await s.scalar(select(Person).where(Person.id == m.proposed_by, Person.workspace_id == workspace_id))
             if new == "approved":
                 who = proposer.name if proposer else (m.proposed_by or "a teammate")
                 content = f"{m.text}\n\nProposed by {who}, approved by {user.name} on {m.decided_at:%Y-%m-%d}."
-                enqueue(s, "upsert", doc_id, {"source": "memory", "title": f"Memory: {m.text[:80]}",
-                                              "content": content, **access}, workspace_id=workspace_id)
+                await upsert_document(s, doc_id, "memory", f"Memory: {m.text[:80]}", content,
+                                      workspace_id=workspace_id, owner=m.proposed_by if m.private_context else None)
             elif new == "forgotten":
-                enqueue(s, "delete", doc_id, access, workspace_id=workspace_id)
+                await delete_document(s, doc_id, workspace_id)
             await s.flush()
             return _row(m, proposer.name if proposer else None, user.name)
 

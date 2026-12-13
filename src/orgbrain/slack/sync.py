@@ -1,9 +1,8 @@
 import asyncio
 
-from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from orgbrain.db import ConnectorSource, Outbox, SlackEvent, SourceFile, enqueue
+from orgbrain.db import ConnectorSource, Document, SlackEvent, SourceFile, upsert_document
 from orgbrain.slack import scoped_id
 
 
@@ -39,12 +38,14 @@ async def index_message(sessions, channel_id: str, channel_name: str, thread_ts:
     source_id = scoped_id(workspace_id, "slack")
     doc_id = thread_doc_id(channel_id, thread_ts, workspace_id)
     async with sessions.begin() as s:
-        prev = (await s.execute(select(Outbox).where(Outbox.doc_id == doc_id).order_by(Outbox.id.desc()).limit(1))).scalar()
-        lines = prev.payload["content"].split("\n") if prev else []
-        lines.append(f"{speaker}: {text}")
+        # Serialize appends even when two messages race to create the first thread row.
+        await s.get(ConnectorSource, source_id, with_for_update=True)
+        prev = await s.get(Document, doc_id)
+        body = f"{speaker}: {text}"
+        if prev and prev.deleted_at is None:
+            body = f"{prev.body}\n{body}"
         await s.merge(SourceFile(source_id=source_id, rel_path=doc_id, doc_id=doc_id, sha256=""))
-        enqueue(s, "upsert", doc_id, {"source": "slack", "title": channel_name, "content": "\n".join(lines)},
-                workspace_id=workspace_id)
+        await upsert_document(s, doc_id, "slack", channel_name, body, workspace_id=workspace_id)
 
 
 class Names:
