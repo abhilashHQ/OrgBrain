@@ -4,6 +4,10 @@ export function connectScopes(kind: ConnectorKind, role: Role) {
   return kind.scopes.filter((scope) => scope === "personal" || role === "admin")
 }
 
+export function connectorApp(kind: string) {
+  return kind === "gmail" || kind === "google_drive" ? "google" : kind
+}
+
 export function watchDevice(device: Device, poll: OrgbrainClient["connectionFlow"], done: (flow: Flow) => void) {
   const controller = new AbortController()
   const interval = device.interval * 1000

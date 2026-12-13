@@ -24,6 +24,9 @@ type kindInfo struct {
 func (e *engine) oauthSpec(connector Connector) OAuthSpec {
 	spec := connector.(OAuthConnector).OAuthConfig(e.publicURL)
 	prefix := "SYNCD_" + strings.ToUpper(connector.Kind())
+	if isGoogle(connector.Kind()) {
+		prefix = "SYNCD_GOOGLE"
+	}
 	if spec.ClientID == "" {
 		spec.ClientID = os.Getenv(prefix + "_CLIENT_ID")
 	}
@@ -53,6 +56,8 @@ func (e *engine) describe(connector Connector) kindInfo {
 		if _, ok := connector.(OAuthConnector); ok {
 			spec := e.oauthSpec(connector)
 			switch {
+			case isGoogle(info.Kind) && (spec.ClientID == "" || spec.ClientSecret == ""):
+				info.Reason = "set SYNCD_GOOGLE_CLIENT_ID and SYNCD_GOOGLE_CLIENT_SECRET, see docs/google.md"
 			case spec.ClientID == "":
 				info.Reason = prefix + "_CLIENT_ID"
 			case spec.ClientSecret == "" && info.Auth == OAuthWeb:
@@ -110,7 +115,7 @@ func (e *engine) finish(ctx context.Context, intent connectIntent, creds json.Ra
 	if intent.Scope == "personal" {
 		result.OwnerUserID = &intent.UserID
 	}
-	return e.saveConnection(ctx, result, &intent.UserID, creds)
+	return e.saveConnection(ctx, result, &intent.UserID, creds, account.IncrementalPosition)
 }
 
 func (e *engine) connect(w http.ResponseWriter, r *http.Request) {

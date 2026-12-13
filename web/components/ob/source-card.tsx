@@ -6,7 +6,7 @@ import { useEffect, useState } from "react"
 
 import { AppTile } from "@/components/ob/app-icon"
 import { ConnectDialog } from "@/components/ob/connect-dialog"
-import { connectScopes } from "@/lib/connect"
+import { connectorApp, connectScopes } from "@/lib/connect"
 import { relativeTime } from "@/lib/format"
 import { useMe } from "@/lib/identity"
 import { orgbrain, type Connection, type ConnectorKind, type SourcesOverview, type SyncReport } from "@/lib/orgbrain"
@@ -83,16 +83,32 @@ type TeamAppProps = {
   demoCount?: number
 }
 
-export function TeamAppCard({ kind, accounts, reload, demoCount }: TeamAppProps) {
+export function TeamAppCard({ appId, kinds, accounts, reload, demoCount }: Omit<TeamAppProps, "kind"> & {
+  appId: string
+  kinds: ConnectorKind[]
+}) {
+  const app = APPS.find((a) => a.id === appId)
+  return (
+    <li className="ob-card min-w-0 p-4" data-app-card={appId} data-source={app?.sources[0] ?? appId}>
+      {appId === "google" ? <p className="mb-3 text-[15px] font-medium">google</p> : null}
+      {kinds.map((kind) => (
+        <ConnectorControls key={kind.kind} kind={kind} accounts={accounts.filter((a) => a.kind === kind.kind)}
+          reload={reload} demoCount={demoCount} />
+      ))}
+    </li>
+  )
+}
+
+function ConnectorControls({ kind, accounts, reload, demoCount }: TeamAppProps) {
   const { role } = useMe()
   const [target, setTarget] = useState<Connection | "new" | null>(null)
-  const app = APPS.find((a) => a.id === kind.kind) ?? APPS.find((a) => a.sources.includes(kind.kind))
-  const name = app?.id === kind.kind ? app.name : kind.kind.replaceAll("_", " ")
-  const sources = app?.id === kind.kind ? app.sources : [kind.kind]
+  const app = APPS.find((a) => a.id === kind.kind)
+  const name = app?.name ?? kind.kind.replaceAll("_", " ")
+  const sources = app?.sources ?? [kind.kind]
   const allowed = connectScopes(kind, role).length > 0
 
   return (
-    <li className="ob-card min-w-0 p-4" data-app-card={kind.kind} data-source={sources[0]}>
+    <div className="[&+div]:mt-4 [&+div]:border-t [&+div]:border-ob-line [&+div]:pt-4">
       <div className="flex items-start gap-3.5">
         <AppTile sources={sources} size={42} />
         <div className="min-w-0 flex-1">
@@ -112,6 +128,7 @@ export function TeamAppCard({ kind, accounts, reload, demoCount }: TeamAppProps)
         </div>
         {kind.configured && allowed ? (
           <button className="ob-pill shrink-0 border border-ob-line px-3 text-[12.5px] leading-7 hover:bg-ob-side"
+            aria-label={connectorApp(kind.kind) === "google" ? `connect ${name}` : undefined}
             onClick={() => setTarget("new")}>connect</button>
         ) : null}
       </div>
@@ -122,7 +139,7 @@ export function TeamAppCard({ kind, accounts, reload, demoCount }: TeamAppProps)
         <ConnectDialog kind={kind} name={name} existing={target === "new" ? null : target} close={() => setTarget(null)}
           connected={() => { setTarget(null); reload() }} />
       ) : null}
-    </li>
+    </div>
   )
 }
 
@@ -173,6 +190,7 @@ function AccountRow({ account, configured, reload, reconnect }: {
           <p className="ob-mono mt-1 flex items-center gap-2 text-ob-muted">
             <Dot tone={paused ? "off" : account.status === "active" ? "ok" : "err"} />
             {needsAuth ? "needs reconnect" : account.status} · {NUMBER.format(account.docs_count)} docs
+            {account.skipped_unsupported ? ` · ${NUMBER.format(account.skipped_unsupported)} unsupported skipped` : null}
             {" · "}{latest ? `synced ${relativeTime(latest)}` : "never synced"}
           </p>
         </div>

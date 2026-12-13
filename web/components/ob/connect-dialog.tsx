@@ -4,7 +4,7 @@ import { Dialog } from "@base-ui/react/dialog"
 import { X } from "lucide-react"
 import { useEffect, useEffectEvent, useState, type FormEvent } from "react"
 
-import { connectScopes, watchDevice } from "@/lib/connect"
+import { connectorApp, connectScopes, watchDevice } from "@/lib/connect"
 import { useMe } from "@/lib/identity"
 import { orgbrain, type Connection, type ConnectorKind, type Device, type Flow } from "@/lib/orgbrain"
 
@@ -101,7 +101,7 @@ export function ConnectDialog({ kind, name, existing, close, connected }: Props)
           </Dialog.Description>
           {device ? <DeviceStep device={device} /> : (
             <form onSubmit={submit} className="mt-5 space-y-4 text-[14px]">
-              {scopes.length > 1 ? (
+              {scopes.length > 1 || (!existing && connectorApp(kind.kind) === "google") ? (
                 <fieldset className="flex flex-wrap gap-4" disabled={busy}>
                   <legend className="sr-only">who is this for?</legend>
                   {scopes.map((value) => (

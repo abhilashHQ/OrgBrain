@@ -160,6 +160,15 @@ func (e *engine) commitPage(ctx context.Context, job lease, changes page, next C
 				return err
 			}
 		}
+		if next.google != nil {
+			if err := next.google.prepare(ctx, tx, job, changes); err != nil {
+				return err
+			}
+			job.cursor.SkippedUnsupported += next.google.skipped
+			if next.google.skipped > 0 {
+				counts["skipped_unsupported"] = int(next.google.skipped)
+			}
+		}
 		hashes, err := liveHashes(ctx, tx, job.id, changes)
 		if err != nil {
 			return err
@@ -181,7 +190,8 @@ func (e *engine) commitPage(ctx context.Context, job lease, changes page, next C
                                  WHEN lane='incremental' THEN clock_timestamp()+$6::interval
                                  WHEN $7 THEN NULL ELSE clock_timestamp() END
             WHERE connection_id=$1 AND lane=$2`,
-			job.id, job.lane, checkpoint{Position: next.Position}, len(changes), job.due, syncInterval(job.kind), next.Done, next.More)
+			job.id, job.lane, checkpoint{Position: next.Position, SkippedUnsupported: job.cursor.SkippedUnsupported},
+			len(changes), job.due, syncInterval(job.kind), next.Done, next.More)
 		if err != nil {
 			return err
 		}

@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,17 +19,18 @@ import (
 )
 
 type connection struct {
-	ID           string                `json:"id"`
-	WorkspaceID  string                `json:"workspace_id"`
-	Kind         string                `json:"kind"`
-	Scope        string                `json:"scope"`
-	OwnerUserID  *string               `json:"owner_user_id"`
-	AccountLabel string                `json:"account_label"`
-	Status       string                `json:"status"`
-	LastError    *string               `json:"last_error"`
-	DocsCount    int64                 `json:"docs_count"`
-	Lanes        map[string]laneStatus `json:"lanes"`
-	CreatedAt    time.Time             `json:"created_at"`
+	ID                 string                `json:"id"`
+	WorkspaceID        string                `json:"workspace_id"`
+	Kind               string                `json:"kind"`
+	Scope              string                `json:"scope"`
+	OwnerUserID        *string               `json:"owner_user_id"`
+	AccountLabel       string                `json:"account_label"`
+	Status             string                `json:"status"`
+	LastError          *string               `json:"last_error"`
+	DocsCount          int64                 `json:"docs_count"`
+	SkippedUnsupported int64                 `json:"skipped_unsupported"`
+	Lanes              map[string]laneStatus `json:"lanes"`
+	CreatedAt          time.Time             `json:"created_at"`
 }
 
 type laneStatus struct {
@@ -113,7 +115,7 @@ func (e *engine) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown connector", http.StatusBadRequest)
 		return
 	}
-	if input.Kind == "slack" && input.Scope != "workspace" {
+	if (input.Kind == "slack" || isGoogle(input.Kind)) && !slices.Contains(e.describe(connector).Scopes, input.Scope) {
 		http.Error(w, "invalid scope", http.StatusBadRequest)
 		return
 	}
@@ -123,13 +125,13 @@ func (e *engine) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "validation failed", http.StatusBadRequest)
 		return
 	}
-	if input.AccountLabel == "" || input.Kind == "slack" {
+	if input.AccountLabel == "" || input.Kind == "slack" || isGoogle(input.Kind) {
 		input.AccountLabel = account.Label
 	}
 	result, err := e.saveConnection(ctx, connection{
 		WorkspaceID: input.WorkspaceID, Kind: input.Kind, Scope: input.Scope,
 		OwnerUserID: input.OwnerUserID, AccountLabel: input.AccountLabel,
-	}, nil, input.Creds)
+	}, nil, input.Creds, account.IncrementalPosition)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -140,13 +142,14 @@ func (e *engine) create(w http.ResponseWriter, r *http.Request) {
 const connectionQuery = `
         SELECT c.id,c.workspace_id,c.kind,c.scope,c.owner_user_id,c.account_label,c.status,c.last_error,
                (SELECT count(*) FROM documents WHERE connection_id=c.id AND deleted_at IS NULL),
+               coalesce(sum((s.cursor->>'skipped_unsupported')::bigint),0)::bigint,
                jsonb_object_agg(s.lane,jsonb_build_object('last_ok_at',s.last_ok_at,'next_run_at',s.next_run_at)),
                c.created_at
         FROM connections c JOIN sync_state s ON s.connection_id=c.id
         WHERE c.workspace_id=$1 AND ($2::text IS NULL OR c.id=$2)
         GROUP BY c.id ORDER BY c.created_at,c.id`
 
-func (e *engine) saveConnection(ctx context.Context, result connection, creator *string, creds json.RawMessage) (connection, error) {
+func (e *engine) saveConnection(ctx context.Context, result connection, creator *string, creds, initialPosition json.RawMessage) (connection, error) {
 	reconnect := result.ID != ""
 	if !reconnect {
 		result.ID = rand.Text()
@@ -168,6 +171,7 @@ func (e *engine) saveConnection(ctx context.Context, result connection, creator 
 			if err := tx.QueryRow(ctx, `
                 UPDATE connections SET account_label=$6, creds_ciphertext=$7, status='active', last_error=NULL
                 WHERE id=$1 AND workspace_id=$2 AND kind=$3 AND scope=$4 AND owner_user_id IS NOT DISTINCT FROM $5
+                  AND (kind NOT IN ('gmail','google_drive') OR lower(account_label)=lower($6))
                 RETURNING created_at`, result.ID, result.WorkspaceID, result.Kind, result.Scope, result.OwnerUserID,
 				result.AccountLabel, ciphertext).Scan(&result.CreatedAt); err != nil {
 				return err
@@ -209,8 +213,8 @@ func (e *engine) saveConnection(ctx context.Context, result connection, creator 
 			backfill: {NextRunAt: &result.CreatedAt}, incremental: {NextRunAt: &result.CreatedAt},
 		}
 		_, err := tx.Exec(ctx, `
-            INSERT INTO sync_state(connection_id,lane,next_run_at)
-            VALUES ($1,'backfill',now()),($1,'incremental',now())`, result.ID)
+            INSERT INTO sync_state(connection_id,lane,next_run_at,cursor)
+            VALUES ($1,'backfill',now(),'{}'),($1,'incremental',now(),$2)`, result.ID, checkpoint{Position: initialPosition})
 		return err
 	})
 	return result, err

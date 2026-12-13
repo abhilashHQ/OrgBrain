@@ -34,6 +34,9 @@ What each step does:
    loads it: two Qdrant collections, the document store, the phrase index and 883 people. Loading took about 10 minutes
    here. The search service waits for the index and starts answering on its own once it's in.
 
+For a signed-in workspace, follow the [Gmail and Google Drive setup guide](google.md) to enable the Google card
+on the Connectors page. The Redwood demo uses its bundled mail and files.
+
 ## how fast it is
 
 Measured on a laptop RTX 3050 (6 GB) with Codex `gpt-6-luna` at low effort: a first question takes about 55 to 75 s

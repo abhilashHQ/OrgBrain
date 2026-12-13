@@ -23,7 +23,8 @@ const (
 )
 
 type AccountInfo struct {
-	Label string
+	Label               string
+	IncrementalPosition json.RawMessage
 }
 
 type OAuthConnector interface {
@@ -71,6 +72,10 @@ type Cursor struct {
 	Done         bool
 	More         bool // Continue a multi-page poll before waiting for the next interval.
 	slack        *slackPage
+	account      string
+	personal     bool
+	google       *googlePage
+	refresh      func(context.Context) (json.RawMessage, error)
 }
 
 type Connector interface {

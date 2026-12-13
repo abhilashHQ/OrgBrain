@@ -49,9 +49,11 @@ async def test_roles_ownership_and_reconnect():
             owner = (await bob.get("/api/me")).json()["user"]["id"]
             other = (await sam.get("/api/me")).json()["user"]["id"]
             rows.extend([connection(team), connection(team, owner), connection(team, other), connection("elsewhere")])
+            rows[0]["skipped_unsupported"] = 3
             for browser, ids in [(admin, ["shared"]), (bob, ["shared", owner]), (sam, ["shared", other])]:
                 result = await browser.get("/api/connections")
                 assert [row["id"] for row in result.json()] == ids
+                assert result.json()[0]["skipped_unsupported"] == 3
                 assert "private" not in result.text
 
             spoofed = {"workspace_id": "elsewhere", "owner_user_id": other, "user_id": other,

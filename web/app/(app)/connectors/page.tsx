@@ -6,6 +6,7 @@ import { Suspense, useCallback, useEffect, useState } from "react"
 import { AppIcon } from "@/components/ob/app-icon"
 import { APPS, AppCard, ConnectorRow, Dot, NUMBER, TeamAppCard } from "@/components/ob/source-card"
 import { UploadDrop } from "@/components/ob/upload-drop"
+import { connectorApp } from "@/lib/connect"
 import { useMe } from "@/lib/identity"
 import { orgbrain, type Connection, type ConnectorKind, type SourcesOverview } from "@/lib/orgbrain"
 
@@ -95,8 +96,9 @@ export default function ConnectorsPage() {
   const countFor = (sources: string[]) => sources.reduce((n, s) => n + (corpus[s] ?? 0), 0)
   const total = Object.values(corpus).reduce((a, b) => a + b, 0) + (team?.accounts.reduce((sum, a) => sum + a.docs_count, 0) ?? 0)
   const live = demo ? APPS.filter((a) => countFor(a.sources) > 0).length
-    : new Set(team?.accounts.filter((a) => a.docs_count > 0).map((a) => a.kind)).size
-  const appCount = demo ? APPS.length : team?.kinds.length
+    : new Set(team?.accounts.filter((a) => a.docs_count > 0).map((a) => connectorApp(a.kind))).size
+  const teamApps = new Set(team?.kinds.map((kind) => connectorApp(kind.kind)))
+  const appCount = demo ? APPS.length : teamApps.size
   const ready = overview && (demo || team)
   const files = (overview?.connectors ?? []).filter((c) => c.kind === "folder" || c.kind === "uploads")
   const apps = [...APPS].sort((a, b) => Number(countFor(b.sources) > 0) - Number(countFor(a.sources) > 0))
@@ -148,11 +150,12 @@ export default function ConnectorsPage() {
         ) : null}
         <ul className="mt-3 grid grid-cols-2 gap-3 max-md:grid-cols-1" aria-label="apps">
           {demo ? apps.map((a) => a.id === "slack" && demoSlack ? (
-            <TeamAppCard key={a.id} kind={demoSlack} accounts={team?.accounts ?? []} reload={reload} demoCount={countFor(a.sources)} />
+            <TeamAppCard key={a.id} appId={a.id} kinds={[demoSlack]} accounts={team?.accounts ?? []} reload={reload} demoCount={countFor(a.sources)} />
           ) : (
             <AppCard key={a.id} app={a} count={countFor(a.sources)} />
-          )) : team?.kinds.map((kind) => (
-            <TeamAppCard key={kind.kind} kind={kind} accounts={team.accounts.filter((a) => a.kind === kind.kind)} reload={reload} />
+          )) : team && [...teamApps].map((appId) => (
+            <TeamAppCard key={appId} appId={appId} kinds={team.kinds.filter((kind) => connectorApp(kind.kind) === appId)}
+              accounts={team.accounts} reload={reload} />
           ))}
         </ul>
       </section>

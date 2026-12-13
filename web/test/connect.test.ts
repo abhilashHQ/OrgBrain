@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { connectScopes, watchDevice } from "@/lib/connect"
+import { connectorApp, connectScopes, watchDevice } from "@/lib/connect"
 import { createOrgbrain, type ConnectorKind, type Device, type Flow } from "@/lib/orgbrain"
 
 const kind: ConnectorKind = {
@@ -68,6 +68,16 @@ describe("connect dialog", () => {
     expect(connectScopes(kind, "member")).toEqual(["personal"])
     expect(connectScopes({ ...kind, scopes: ["workspace"] }, "member")).toEqual([])
     expect(connectScopes({ ...kind, scopes: ["personal"] }, "admin")).toEqual(["personal"])
+  })
+
+  it("groups Google accounts with workspace access only for Drive admins", () => {
+    const gmail: ConnectorKind = { ...kind, kind: "gmail", scopes: ["personal"] }
+    const drive: ConnectorKind = { ...kind, kind: "google_drive", scopes: ["personal", "workspace"] }
+    expect([gmail, drive].map((source) => connectorApp(source.kind))).toEqual(["google", "google"])
+    expect(connectScopes(gmail, "admin")).toEqual(["personal"])
+    expect(connectScopes(gmail, "member")).toEqual(["personal"])
+    expect(connectScopes(drive, "member")).toEqual(["personal"])
+    expect(connectScopes(drive, "admin")).toEqual(["personal", "workspace"])
   })
 
   it.each(["connected", "failed", "expired"] as const)("stops after %s", async (status) => {

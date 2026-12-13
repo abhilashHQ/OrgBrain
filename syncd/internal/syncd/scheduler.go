@@ -30,12 +30,14 @@ type engine struct {
 
 // A failed request updates only the retry count, never the connector position.
 type checkpoint struct {
-	Position json.RawMessage `json:"position,omitempty"`
-	Attempt  int             `json:"attempt,omitempty"`
+	Position           json.RawMessage `json:"position,omitempty"`
+	Attempt            int             `json:"attempt,omitempty"`
+	SkippedUnsupported int64           `json:"skipped_unsupported,omitempty"`
 }
 
 type lease struct {
 	id, kind, workspace, lane, owner string
+	account                          string
 	user                             *string
 	ciphertext                       []byte
 	cursor                           checkpoint
@@ -57,18 +59,22 @@ func (e *engine) claim(ctx context.Context) (lease, error) {
 	err = e.db.QueryRow(ctx, `
         WITH candidate AS (
             SELECT s.connection_id, s.lane, s.lease_expires_at IS NOT NULL AS takeover,
-                   c.kind, c.workspace_id, c.owner_user_id, c.creds_ciphertext
+                   c.kind, c.workspace_id, c.owner_user_id, c.creds_ciphertext, c.account_label
             FROM sync_state s JOIN connections c ON c.id = s.connection_id
             WHERE s.next_run_at <= now() AND (s.lease_expires_at IS NULL OR s.lease_expires_at < now())
               AND c.status = 'active' AND ($1 OR s.lane = 'incremental')
+              -- A stale Google backfill must never restore a concurrent removal or ACL change.
+              AND (c.kind NOT IN ('gmail','google_drive') OR NOT EXISTS (
+                  SELECT 1 FROM sync_state other WHERE other.connection_id=c.id
+                  AND other.lane<>s.lane AND other.lease_expires_at>=now()))
             ORDER BY (s.lane = 'incremental') DESC, s.next_run_at
             FOR UPDATE SKIP LOCKED LIMIT 1
         )
         UPDATE sync_state s SET lease_owner = $2, lease_expires_at = now() + interval '2 minutes'
         FROM candidate c WHERE s.connection_id = c.connection_id AND s.lane = c.lane
         RETURNING s.connection_id, s.lane, s.cursor, s.next_run_at, c.kind, c.workspace_id,
-                  c.owner_user_id, c.creds_ciphertext, c.takeover`, allowBackfill, job.owner).
-		Scan(&job.id, &job.lane, &job.cursor, &job.due, &job.kind, &job.workspace, &job.user, &job.ciphertext, &takeover)
+                  c.owner_user_id, c.creds_ciphertext, c.account_label, c.takeover`, allowBackfill, job.owner).
+		Scan(&job.id, &job.lane, &job.cursor, &job.due, &job.kind, &job.workspace, &job.user, &job.ciphertext, &job.account, &takeover)
 	if err == nil && takeover {
 		takeovers.Inc()
 	}
@@ -114,6 +120,12 @@ func (e *engine) fetch(ctx context.Context, job lease, changes *page) (Cursor, e
 		}
 	}()
 	cursor := Cursor{ConnectionID: job.id, Lane: job.lane, Position: job.cursor.Position}
+	if isGoogle(job.kind) {
+		cursor.account, cursor.personal = job.account, job.user != nil
+		cursor.refresh = func(ctx context.Context) (json.RawMessage, error) {
+			return e.pageCredentials(ctx, job, connector)
+		}
+	}
 	next, err := connector.Sync(ctx, creds, cursor, changes)
 	if ctx.Err() != nil {
 		return Cursor{}, errLeaseLost

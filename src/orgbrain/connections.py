@@ -46,6 +46,7 @@ class Connection(BaseModel):
     status: Literal["active", "needs_auth", "paused", "error"]
     last_error: str | None = None
     docs_count: int = 0
+    skipped_unsupported: int = 0
     lanes: dict[str, Lane] = {}
     created_at: str | None = None
 

@@ -151,6 +151,7 @@ const Connection = z.object({
   account_label: z.string(),
   status: z.enum(["active", "needs_auth", "paused", "error"]),
   docs_count: z.number(),
+  skipped_unsupported: z.number().optional(),
   last_error: z.string().nullish(),
   lanes: z.record(z.string(), z.object({ last_ok_at: z.string().nullish() })),
 })

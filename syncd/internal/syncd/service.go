@@ -97,6 +97,14 @@ func Run(ctx context.Context) error {
 	e := engine{db: db, redis: client, cipher: secret, connectors: make(map[string]Connector),
 		maxLag: int64(maxLag), publicURL: publicURL, shutdown: ctx.Done()}
 	e.connectors["slack"] = slackConnector{baseURL: "https://slack.com/api/", limiter: limiter{redis: client, kind: "slack"}}
+	days, err := envInt("SYNCD_GMAIL_BACKFILL_DAYS", 365, 1)
+	if err != nil {
+		return err
+	}
+	e.connectors["gmail"] = googleConnector{baseURL: "https://gmail.googleapis.com/gmail/v1/users/me/",
+		limiter: limiter{redis: client, kind: "gmail"}, days: days}
+	e.connectors["google_drive"] = googleConnector{baseURL: "https://www.googleapis.com/drive/v3/",
+		limiter: limiter{redis: client, kind: "google_drive"}}
 	if os.Getenv("SYNCD_ENABLE_FAKE") == "1" {
 		vendor := e.registerFakes()
 		defer vendor.Close()
