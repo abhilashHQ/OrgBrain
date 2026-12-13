@@ -1,9 +1,9 @@
 "use client"
 
 import Link from "next/link"
+import { Upload } from "lucide-react"
 import { useRef, useState } from "react"
 
-import { Critter } from "@/components/cast/cast"
 import { orgbrain } from "@/lib/orgbrain"
 import { cn } from "@/lib/utils"
 
@@ -69,12 +69,12 @@ export function UploadDrop({ onUploaded, waitIndexed }: { onUploaded: () => void
           void upload([...e.dataTransfer.files])
         }}
         className={cn(
-          "ob-panel flex flex-col items-center gap-2 border-2 border-dashed px-6 py-10 text-center transition-colors",
-          over ? "border-ob-ink" : "border-ob-line",
+          "flex flex-col items-center gap-2 rounded-[18px] border border-dashed px-6 py-8 text-center transition-colors",
+          over ? "border-ob-ink bg-ob-side" : "border-[#dcdce0]",
         )}
       >
-        <Critter id="files" size={36} eyes={over ? "up" : "open"} />
-        <p className="text-[15px]">
+        <Upload className="size-5 text-ob-ink-2" strokeWidth={1.7} aria-hidden />
+        <p className="text-[13.5px] text-ob-ink-2">
           drop .md, .txt, .pdf or .docx files here, or{" "}
           <button type="button" onClick={() => input.current?.click()} className="underline underline-offset-2 hover:text-ob-ink-2">
             browse

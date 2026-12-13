@@ -92,7 +92,7 @@ export function MemoryCard({
       data-status={memory.status}
     >
       <Avatar
-        id={pending ? "brain" : "memory"}
+        id="brain"
         status={pending ? "waiting" : undefined}
         eyes={gone ? "closed" : undefined}
         size={36}

@@ -67,8 +67,8 @@ try {
   await page.getByRole("button", { name: QUESTION }).click()
   await page.locator('[data-role="answer"]').waitFor({ timeout: 240_000 })
   await page.waitForURL(/\/c\/[0-9a-f]+$/)
-  const chips = await page.locator('[data-role="answer"] [data-cite]').count()
-  check(chips >= 1, "answer has a citation chip", `${chips} chips`)
+  const cited = await page.locator('ul[aria-label="sources"] [data-cite]').count()
+  check(cited >= 1, "answer lists a source", `${cited} sources`)
   await page.getByRole("button", { name: "send" }).waitFor()
   check(
     (await page.locator('ul[aria-label="chats"]').innerText()).includes(QUESTION),
@@ -78,7 +78,7 @@ try {
   await axe(page, "chat")
 
   // Document viewer
-  await page.locator('[data-role="answer"] [data-cite]').first().click()
+  await page.locator('ul[aria-label="sources"] [data-cite]').first().click()
   const title = page.locator("#ob-doc-title")
   await page.locator('[data-role="document"]').waitFor({ timeout: 20_000 })
   check((await title.innerText()).trim().length > 0, "viewer shows a title", await title.innerText())
@@ -114,13 +114,13 @@ try {
   await shot(page, "memory-history")
   await axe(page, "memory history")
 
-  // Sources
-  await page.goto(`${BASE}/sources`)
-  await page.locator("[data-source]").first().waitFor()
-  const cards = await page.locator("[data-source]").count()
-  check(cards >= 9, "corpus grid has 9+ cards", `${cards} cards`)
-  await shot(page, "sources")
-  await axe(page, "sources")
+  // Connectors
+  await page.goto(`${BASE}/connectors`)
+  await page.locator("[data-app-card]").first().waitFor()
+  const cards = await page.locator("[data-app-card]").count()
+  check(cards >= 8, "connectors page has 8+ app cards", `${cards} cards`)
+  await shot(page, "connectors")
+  await axe(page, "connectors")
 
   // Settings
   await page.goto(`${BASE}/settings`)

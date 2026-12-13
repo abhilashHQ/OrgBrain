@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useCallback, useEffect, useState } from "react"
-import { Menu, Plus, X } from "lucide-react"
+import { Menu, X } from "lucide-react"
 
 import { newChat } from "@/components/ob/chat"
 import { Brain } from "@/components/cast/cast"
@@ -85,30 +85,22 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </button>
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-30 flex w-[248px] shrink-0 flex-col border-r border-ob-line bg-ob-bg px-3 pt-5 pb-3",
+          "fixed inset-y-0 left-0 z-30 flex w-[252px] shrink-0 flex-col border-r border-ob-line bg-ob-side px-2.5 pt-3.5 pb-2.5",
           "transition-transform min-[900px]:sticky min-[900px]:top-0 min-[900px]:h-dvh min-[900px]:translate-x-0",
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        <Link href="/" onClick={fresh} className="flex items-center gap-2 px-3 max-[899px]:pl-12">
-          <Brain size={26} />
-          <span className="text-[19px] font-medium tracking-[-0.035em]">orgbrain</span>
+        <Link href="/" onClick={fresh} className="flex items-center gap-2 px-2 pt-1 pb-3.5 max-[899px]:pl-12">
+          <Brain size={24} />
+          <span className="text-[16px] font-semibold tracking-[-0.02em]">orgbrain</span>
         </Link>
-        <Link
-          href="/"
-          onClick={fresh}
-          className="ob-pill mt-5 mb-3 flex h-10 items-center justify-center gap-1.5 bg-ob-ink text-[14px] font-medium text-white hover:bg-black/80"
-        >
-          <Plus className="size-4" aria-hidden />
-          new chat
-        </Link>
-        <Nav onNavigate={close} badges={{ memory: pending }} />
-        <div className="mt-6 min-h-0 flex-1 overflow-y-auto">
+        <Nav onNavigate={close} onNewChat={fresh} badges={{ memory: pending }} />
+        <div className="mt-5 min-h-0 flex-1 overflow-y-auto">
           {person ? (
             <>
-              <h2 className="ob-mono px-3 pb-1.5 text-ob-muted">chats</h2>
+              <h2 className="px-2.5 pb-1.5 text-[11.5px] text-ob-muted">recent</h2>
               {chats.length ? (
-                <ul aria-label="chats" className="flex flex-col gap-0.5">
+                <ul aria-label="chats" className="flex flex-col gap-px">
                   {chats.map((c) => {
                     const href = `/c/${c.id}`
                     return (
@@ -118,8 +110,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
                           onClick={close}
                           aria-current={pathname === href ? "page" : undefined}
                           className={cn(
-                            "block truncate rounded-[14px] px-3 py-1.5 text-[13.5px]",
-                            pathname === href ? "bg-ob-panel text-ob-ink" : "text-ob-muted hover:bg-ob-panel hover:text-ob-ink",
+                            "block truncate rounded-[9px] px-2.5 py-1.5 text-[13px]",
+                            pathname === href ? "bg-[#ececef] text-ob-ink" : "text-ob-ink-2 hover:bg-[#ececef] hover:text-ob-ink",
                           )}
                         >
                           {c.title || "untitled"}
@@ -129,18 +121,18 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   })}
                 </ul>
               ) : (
-                <p className="ob-meta px-3">your chats show up here.</p>
+                <p className="ob-meta px-2.5">your chats show up here.</p>
               )}
             </>
           ) : null}
         </div>
-        <div className="border-t border-ob-line pt-3">
+        <div className="pt-2">
           {person ? (
-            <div className="flex items-center gap-2.5 px-2">
+            <div className="flex items-center gap-2.5 rounded-[9px] px-2 py-1.5">
               <PersonAvatar person={person} />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[14px] font-medium">{person.name}</p>
-                <p className="ob-meta flex items-center gap-1.5">
+                <p className="truncate text-[13px] font-medium">{person.name}</p>
+                <p className="flex items-center gap-1.5 text-[11.5px] text-ob-muted">
                   {person.is_admin ? <AdminPill className="shrink-0" /> : null}
                   <span className="truncate">{person.role || "redwood"}</span>
                 </p>
@@ -148,7 +140,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => setPicking(true)}
-                className="ob-pill shrink-0 bg-ob-panel px-3 text-[12.5px] leading-7 hover:bg-ob-line"
+                className="ob-pill shrink-0 border border-ob-line bg-ob-bg px-2.5 text-[11.5px] leading-6 text-ob-ink-2 hover:text-ob-ink"
               >
                 switch
               </button>
@@ -157,7 +149,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setPicking(true)}
-              className="ob-pill h-10 w-full bg-ob-panel text-[14px] hover:bg-ob-line"
+              className="ob-pill h-9 w-full border border-ob-line bg-ob-bg text-[13px] hover:bg-ob-panel"
             >
               pick who you are
             </button>

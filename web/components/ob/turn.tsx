@@ -51,7 +51,7 @@ function MemoryProposal({ id }: { id: number }) {
     <div className="ob-panel ob-lift flex flex-col gap-3 p-5" data-role="memory-proposal" data-status={memory.status}>
       <div className="flex items-center gap-2.5">
         <Avatar
-          id={memory.status === "approved" ? "memory" : "brain"}
+          id="brain"
           status={pending ? "waiting" : undefined}
           eyes={memory.status === "rejected" ? "closed" : undefined}
           size={32}
@@ -126,7 +126,7 @@ export function Turn({
   return (
     <section className="flex flex-col gap-4" data-role="turn">
       <div className="flex justify-end">
-        <p className="max-w-[85%] rounded-[22px] bg-ob-panel px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap" data-role="question">
+        <p className="max-w-[85%] rounded-[18px] bg-ob-side px-4 py-2.5 text-[14.5px] leading-relaxed whitespace-pre-wrap" data-role="question">
           {turn.question}
         </p>
       </div>

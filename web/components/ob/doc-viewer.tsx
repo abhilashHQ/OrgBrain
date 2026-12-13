@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react"
 
 import { PROSE } from "@/components/ob/answer"
 import { Markdown } from "@/components/ui/markdown"
-import { Brain, critterFor, SourceChip } from "@/components/cast/cast"
+import { Brain } from "@/components/cast/cast"
+import { AppIcon } from "@/components/ob/app-icon"
 import { orgbrain, OrgbrainError, type Citation, type Doc } from "@/lib/orgbrain"
 import { sourceName } from "@/lib/sources"
 
@@ -62,8 +63,6 @@ export function DocViewer({
   const current = loaded?.docId === citation.doc_id ? loaded : null
   const title = current?.doc?.title || citation.title
   const source = current?.doc?.source ?? citation.source
-  const who = critterFor(source)
-
   return (
     <>
       <div className="fixed inset-0 z-40 bg-black/15" onClick={onClose} aria-hidden />
@@ -72,12 +71,15 @@ export function DocViewer({
         aria-modal="true"
         aria-labelledby="ob-doc-title"
         data-source={source}
-        className="ob-lift fixed inset-y-0 right-0 z-50 flex w-[min(560px,100vw)] flex-col bg-ob-bg shadow-[var(--ob-shadow)] min-[561px]:inset-y-3 min-[561px]:right-3 min-[561px]:rounded-[28px]"
+        className="ob-lift fixed inset-y-0 right-0 z-50 flex w-[min(560px,100vw)] flex-col bg-ob-bg shadow-[var(--ob-shadow-lg)] min-[561px]:inset-y-3 min-[561px]:right-3 min-[561px]:rounded-[18px]"
       >
-        <header className="flex items-start gap-3 px-6 pt-6 pb-4" style={{ borderBottom: `1px solid ${who.wash}` }}>
+        <header className="flex items-start gap-3 border-b border-ob-line px-6 pt-6 pb-4">
           <div className="min-w-0 flex-1">
-            <SourceChip source={source} label={sourceName(source)} />
-            <h2 id="ob-doc-title" className="mt-3 text-[22px] leading-tight font-medium tracking-[-0.03em]">
+            <p className="flex items-center gap-1.5 text-[12.5px] text-ob-ink-2">
+              <AppIcon source={source} size={15} />
+              {sourceName(source)}
+            </p>
+            <h2 id="ob-doc-title" className="mt-2.5 text-[20px] leading-tight font-medium tracking-[-0.02em]">
               {title}
             </h2>
             <p className="ob-mono mt-1.5 break-all text-ob-muted">{citation.doc_id}</p>

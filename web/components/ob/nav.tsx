@@ -2,44 +2,53 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Database, MessageCircle, Notebook, SlidersHorizontal, type LucideIcon } from "lucide-react"
+import { Link2, Notebook, Settings2, SquarePen, type LucideIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
-const ITEMS: { href: string; label: string; icon: LucideIcon }[] = [
-  { href: "/", label: "chat", icon: MessageCircle },
+const ITEMS: { href: string; label: string; icon: LucideIcon; fresh?: boolean }[] = [
+  { href: "/", label: "new chat", icon: SquarePen, fresh: true },
   { href: "/memory", label: "memory", icon: Notebook },
-  { href: "/sources", label: "sources", icon: Database },
-  { href: "/settings", label: "settings", icon: SlidersHorizontal },
+  { href: "/connectors", label: "connectors", icon: Link2 },
+  { href: "/settings", label: "settings", icon: Settings2 },
 ]
 
 export function isActive(pathname: string, href: string): boolean {
-  return href === "/" ? pathname === "/" || pathname.startsWith("/c/") : pathname.startsWith(href)
+  return href === "/" ? pathname === "/" : pathname.startsWith(href)
 }
 
-export function Nav({ badges = {}, onNavigate }: { badges?: Record<string, number>; onNavigate?: () => void }) {
+export const ROW = "flex h-8 items-center gap-2.5 rounded-[9px] px-2.5 text-[13.5px] transition-colors"
+
+export function Nav({
+  badges = {},
+  onNavigate,
+  onNewChat,
+}: {
+  badges?: Record<string, number>
+  onNavigate?: () => void
+  onNewChat?: () => void
+}) {
   const pathname = usePathname()
   return (
-    <nav aria-label="main" className="flex flex-col gap-0.5">
-      {ITEMS.map(({ href, label, icon: Icon }) => {
+    <nav aria-label="main" className="flex flex-col gap-px">
+      {ITEMS.map(({ href, label, icon: Icon, fresh }) => {
         const active = isActive(pathname, href)
         const badge = badges[label]
         return (
           <Link
             key={href}
             href={href}
-            onClick={onNavigate}
+            onClick={fresh ? onNewChat : onNavigate}
             aria-current={active ? "page" : undefined}
-            className={cn(
-              "flex h-9 items-center gap-2.5 rounded-[14px] px-3 text-[14px] transition-colors",
-              active ? "bg-ob-panel font-medium text-ob-ink" : "text-ob-muted hover:bg-ob-panel hover:text-ob-ink",
-            )}
+            className={cn(ROW, active ? "bg-[#ececef] font-medium text-ob-ink" : "text-ob-ink-2 hover:bg-[#ececef] hover:text-ob-ink")}
           >
-            <Icon className="size-4 shrink-0" aria-hidden />
+            <Icon className="size-4 shrink-0" strokeWidth={1.7} aria-hidden />
             <span className="flex-1">{label}</span>
             {badge ? (
-              <span className="ob-mono flex items-center gap-1.5 text-ob-pending-ink" aria-label={`${badge} waiting`}>
-                <span className="size-2 rounded-full bg-ob-pending" aria-hidden />
+              <span
+                className="rounded-full bg-ob-accent px-1.5 text-[11px] leading-[18px] font-medium text-white tabular-nums"
+                aria-label={`${badge} waiting`}
+              >
                 {badge}
               </span>
             ) : null}
