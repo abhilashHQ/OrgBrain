@@ -135,7 +135,7 @@ func TestTokenBucket(t *testing.T) {
 	server.SetTime(now)
 	take := func(key string) int64 {
 		t.Helper()
-		delay, err := bucket.Run(t.Context(), client, []string{key}, 2, 2).Int64()
+		delay, err := bucket.Run(t.Context(), client, []string{key}, 2, 2, 1).Int64()
 		if err != nil {
 			t.Error(err)
 			return -1
@@ -191,6 +191,38 @@ func TestLimiterCancellation(t *testing.T) {
 	}
 	if err := l.Wait(t.Context(), "two"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLimiterChargesCost(t *testing.T) {
+	client, server := redisForTest(t)
+	server.SetTime(time.Now())
+	l := limiter{redis: client, kind: "gmail"}
+	for range policies["gmail"].burst / 10 {
+		if err := l.WaitN(t.Context(), "one", 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if err := l.WaitN(ctx, "one", 10); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("a full bucket spent in 10-unit calls must make the next 10-unit call wait", err)
+	}
+}
+
+func TestGmailCost(t *testing.T) {
+	gmail := &googleAPI{googleConnector: googleConnector{limiter: limiter{kind: "gmail"}}}
+	drive := &googleAPI{googleConnector: googleConnector{limiter: limiter{kind: "google_drive"}}}
+	for path, want := range map[string]int{"threads/abc": 10, "threads": 10, "history": 2, "profile": 1} {
+		if got := gmail.cost(path); got != want {
+			t.Errorf("gmail %s: got %d want %d", path, got, want)
+		}
+	}
+	if got := drive.cost("files"); got != 1 {
+		t.Errorf("drive files: got %d", got)
+	}
+	if gmail := policies["gmail"]; gmail.rate*60+float64(gmail.burst) > 6000 || gmail.burst < 10 {
+		t.Fatal("gmail bucket must stay under 6,000 units per user per minute and fit one 10-unit call")
 	}
 }
 

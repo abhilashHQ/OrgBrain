@@ -210,7 +210,7 @@ func (e *engine) worker(ctx context.Context) {
 		job, err := e.claim(ctx)
 		if err == nil {
 			if err = e.runPage(ctx, job); err != nil {
-				slog.Warn("sync page failed", "connection", job.id, "lane", job.lane, "lease_lost", errors.Is(err, errLeaseLost))
+				slog.Warn("sync page failed", "connection", job.id, "lane", job.lane, "lease_lost", errors.Is(err, errLeaseLost), "err", err)
 			}
 			continue
 		}

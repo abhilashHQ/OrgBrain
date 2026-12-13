@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"time"
 )
@@ -122,9 +123,15 @@ var ErrAuth = errors.New("credentials revoked or expired")
 type VendorError struct {
 	Status     int
 	RetryAfter time.Duration
+	Reason     string
 }
 
-func (e *VendorError) Error() string { return "vendor request failed" }
+func (e *VendorError) Error() string {
+	if e.Reason != "" {
+		return fmt.Sprintf("vendor request failed: status %d (%s)", e.Status, e.Reason)
+	}
+	return fmt.Sprintf("vendor request failed: status %d", e.Status)
+}
 
 func backoff(attempt int) time.Duration {
 	ceiling := min(time.Second<<min(attempt, 10), 10*time.Minute)

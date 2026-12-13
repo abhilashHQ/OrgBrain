@@ -65,7 +65,7 @@ func (g googleConnector) client(raw json.RawMessage, cursor Cursor) (*googleAPI,
 }
 
 func (api *googleAPI) get(ctx context.Context, path string, query url.Values) (io.ReadCloser, error) {
-	if err := api.limiter.Wait(ctx, api.account); err != nil {
+	if err := api.limiter.WaitN(ctx, api.account, api.cost(path)); err != nil {
 		return nil, err
 	}
 	if api.refresh != nil && needsRefresh(api.creds) {
@@ -95,11 +95,21 @@ func (api *googleAPI) get(ctx context.Context, path string, query url.Values) (i
 	if status == http.StatusUnauthorized {
 		return nil, ErrAuth
 	}
-	if status == http.StatusForbidden {
-		var failure struct {
-			Error struct{ Errors []struct{ Reason string } }
+	var failure struct {
+		Error struct {
+			Message string
+			Errors  []struct{ Reason string }
 		}
-		_ = json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&failure)
+	}
+	_ = json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&failure)
+	reason := failure.Error.Message
+	if len(failure.Error.Errors) > 0 {
+		reason = failure.Error.Errors[0].Reason + ": " + reason
+	}
+	if len(reason) > 200 {
+		reason = reason[:200]
+	}
+	if status == http.StatusForbidden {
 		for _, detail := range failure.Error.Errors {
 			switch detail.Reason {
 			case "rateLimitExceeded", "userRateLimitExceeded", "sharingRateLimitExceeded", "dailyLimitExceeded", "quotaExceeded":
@@ -121,7 +131,22 @@ func (api *googleAPI) get(ctx context.Context, path string, query url.Values) (i
 			delay = time.Until(at)
 		}
 	}
-	return nil, &VendorError{Status: status, RetryAfter: delay}
+	return nil, &VendorError{Status: status, RetryAfter: delay, Reason: reason}
+}
+
+// Gmail meters quota units per method (developers.google.com/gmail/api/reference/quota); Drive meters requests.
+func (api *googleAPI) cost(path string) int {
+	if api.Kind() != "gmail" {
+		return 1
+	}
+	switch {
+	case path == "profile":
+		return 1
+	case path == "history":
+		return 2
+	default:
+		return 10
+	}
 }
 
 func (api *googleAPI) read(ctx context.Context, path string, query url.Values, result any) error {

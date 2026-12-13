@@ -15,8 +15,11 @@ type policy struct {
 	interval time.Duration
 }
 
+// Rates are in vendor quota units per second. Most vendors charge one unit per request; Gmail charges per method
+// (see googleAPI.cost) against a default of 6,000 units per user per minute, so any 60 s window here stays under it
+// (90*60 + 100 burst = 5,500).
 var policies = map[string]policy{
-	"gmail":        {rate: 20, burst: 20},
+	"gmail":        {rate: 90, burst: 100},
 	"google_drive": {rate: 10, burst: 10},
 	"slack":        {rate: 50.0 / 60, burst: 5, interval: 5 * time.Minute},
 	"fake":         {rate: 10, burst: 5, interval: 5 * time.Minute},
@@ -33,16 +36,16 @@ func syncInterval(kind string) time.Duration {
 var bucket = redis.NewScript(`
 local clock = redis.call('TIME')
 local now = clock[1] * 1000 + math.floor(clock[2] / 1000)
-local rate, burst = tonumber(ARGV[1]), tonumber(ARGV[2])
+local rate, burst, cost = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
 local state = redis.call('HMGET', KEYS[1], 'tokens', 'at')
 local tokens = tonumber(state[1]) or burst
 local at = tonumber(state[2]) or now
 tokens = math.min(burst, tokens + math.max(0, now - at) * rate / 1000)
 local wait = 0
-if tokens >= 1 then
-    tokens = tokens - 1
+if tokens >= cost then
+    tokens = tokens - cost
 else
-    wait = math.ceil((1 - tokens) * 1000 / rate)
+    wait = math.ceil((cost - tokens) * 1000 / rate)
 end
 redis.call('HSET', KEYS[1], 'tokens', tokens, 'at', math.max(now, at))
 redis.call('PEXPIRE', KEYS[1], math.ceil(burst * 1000 / rate))
@@ -55,10 +58,15 @@ type limiter struct {
 }
 
 func (l limiter) Wait(ctx context.Context, account string) error {
+	return l.WaitN(ctx, account, 1)
+}
+
+// WaitN blocks until cost quota units are available. cost must not exceed the policy burst.
+func (l limiter) WaitN(ctx context.Context, account string, cost int) error {
 	limits := policies[l.kind]
 	key := fmt.Sprintf("orgbrain:syncd:bucket:%s:%x", l.kind, sha256.Sum256([]byte(account)))
 	for {
-		wait, err := bucket.Run(ctx, l.redis, []string{key}, limits.rate, limits.burst).Int64()
+		wait, err := bucket.Run(ctx, l.redis, []string{key}, limits.rate, limits.burst, cost).Int64()
 		if err != nil || wait == 0 {
 			return err
 		}
