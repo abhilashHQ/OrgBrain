@@ -14,6 +14,7 @@ from redis.asyncio import Redis
 from redis.exceptions import ResponseError
 from sqlalchemy import func, select, tuple_, update
 
+from orgbrain.config import redis_client
 from orgbrain.db import Document, Outbox
 from orgbrain.index_writer import IndexWriter, NewDoc
 from orgbrain.scope import Scope
@@ -182,14 +183,14 @@ async def run(settings, consumer: str) -> None:
 
     start_http_server(int(os.getenv("ORGBRAIN_WORKER_METRICS_PORT", "8002")))
     sessions = async_sessionmaker(create_async_engine(settings.database_url), expire_on_commit=False)
-    redis = Redis.from_url(settings.redis_url, decode_responses=True, socket_timeout=30)
+    redis = redis_client(settings.redis_url, decode_responses=True)
     models_ = ModelsClient(settings.models_url)
     wait_for(models_.health, "model service")
     stats = wait_for(lambda: read_bm25_stats(settings.bm25_stats_path), "bm25 stats (run orgbrain demo)",
                      timeout=float("inf"), every=10)
     writer = IndexWriter(QdrantClient(url=settings.qdrant_url, timeout=120), models_, stats["avgdl"],
                          settings.live_path)
-    cache = SemanticCache(Redis.from_url(settings.redis_url))
+    cache = SemanticCache(redis_client(settings.redis_url))
 
     async def on_indexed(doc_id, vec, scope):
         dropped = await cache.invalidate(vec, scope=scope, doc_id=doc_id)

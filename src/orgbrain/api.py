@@ -249,7 +249,7 @@ def create_app(store: ConversationStore, memories=None, people=None,
 
 def main() -> None:
     import uvicorn
-    from redis.asyncio import Redis
+    from orgbrain.config import redis_client
 
     parser = argparse.ArgumentParser(prog="orgbrain-api")
     parser.add_argument("--host", default="127.0.0.1")
@@ -258,6 +258,6 @@ def main() -> None:
     settings = Settings.from_env()
     store = ConversationStore(create_async_engine(settings.database_url))
     runtimes = RuntimeSettings(store.sessions, defaults)
-    redis = Redis.from_url(settings.redis_url)
+    redis = redis_client(settings.redis_url)
     uvicorn.run(create_app(store, redis=redis, docs=DocReader(settings.docstore_path, settings.live_path),
                            uploads=settings.uploads_path, runtimes=runtimes), host=args.host, port=args.port)

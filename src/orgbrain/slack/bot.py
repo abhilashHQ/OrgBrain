@@ -161,7 +161,7 @@ async def run(settings) -> None:
 
     from collections import deque
 
-    from redis.asyncio import Redis
+    from orgbrain.config import redis_client
 
     from entsearch.data import ROOT
     from orgbrain.runtime.codex import CodexConfig, CodexRuntime
@@ -170,7 +170,7 @@ async def run(settings) -> None:
 
     sessions, names, index_lock = sessions_for(settings), Names(), asyncio.Lock()
     await ensure_source(sessions, settings.slack_workspace)
-    redis = Redis.from_url(settings.redis_url)
+    redis = redis_client(settings.redis_url)
     api, users = OrgbrainApi(settings.api_url, redis, settings.slack_workspace), settings.slack_user_map()
     budget = Budget(redis, int(settings.proactive_per_hour))
     triage_rt = CodexRuntime(CodexConfig(model=settings.triage_model, effort="low", mcp_url=None,

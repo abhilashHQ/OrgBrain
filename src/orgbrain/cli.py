@@ -101,9 +101,9 @@ def probes(settings: Settings) -> dict[str, Callable[[], Awaitable[str]]]:
         return f"{people:,} people, {pending:,} outbox rows pending"
 
     async def redis() -> str:
-        from redis.asyncio import Redis
+        from orgbrain.config import redis_client
 
-        r = Redis.from_url(settings.redis_url)
+        r = redis_client(settings.redis_url)
         try:
             await r.ping()
         finally:

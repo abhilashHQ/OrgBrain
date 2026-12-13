@@ -39,3 +39,14 @@ class Settings:
 
     def slack_user_map(self) -> dict[str, str]:
         return json.loads(self.slack_users)
+
+
+# redis-py 8 defaults socket_timeout to 5 s, which kills blocking stream reads that wait longer (run events block
+# for EVENT_BLOCK_MS). Every client goes through here so the read timeout always exceeds the longest block.
+REDIS_SOCKET_TIMEOUT = 30
+
+
+def redis_client(url: str, **kwargs):
+    from redis.asyncio import Redis
+
+    return Redis.from_url(url, socket_timeout=REDIS_SOCKET_TIMEOUT, **kwargs)

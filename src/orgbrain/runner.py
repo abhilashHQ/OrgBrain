@@ -15,7 +15,6 @@ from datetime import timezone
 
 from anyio import CancelScope
 from prometheus_client import Counter, Gauge, Histogram, start_http_server
-from redis.asyncio import Redis
 from redis.exceptions import ResponseError
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -23,7 +22,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from orgbrain.answer import collect_hits, collect_people, finalize
 from orgbrain.auth import token_hash
 from orgbrain.cache import SemanticCache
-from orgbrain.config import Settings
+from orgbrain.config import Settings, redis_client
 from orgbrain.db import ConversationStore, Run, Workspace
 from orgbrain.docs import DocReader
 from orgbrain.instructions import instructions
@@ -334,7 +333,7 @@ def main():
     store = ConversationStore(create_async_engine(settings.database_url))
     rules = instructions(args.company)
     runtimes = RuntimeSettings(store.sessions, defaults, lambda cfg: build_runtime(cfg, args.mcp_url, rules))
-    redis = Redis.from_url(settings.redis_url)
+    redis = redis_client(settings.redis_url)
     runner = Runner(store, redis, runtimes, cache=SemanticCache(redis),
                     embed=ModelsClient(settings.models_url).embed_query,
                     docs=DocReader(settings.docstore_path, settings.live_path))

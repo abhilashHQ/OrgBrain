@@ -11,6 +11,7 @@ from orgbrain.db import Run
 STREAM, GROUP = "orgbrain:runs", "runners"
 ACTIVE = ("queued", "running")
 FINAL = ("done", "error", "cancelled")
+EVENT_BLOCK_MS = 15000
 
 
 def publish(pipe, run_id, event, data):
@@ -54,7 +55,7 @@ async def read_events(redis, run, cursor):
         if tuple(map(int, cursor.split("-"))) >= tuple(map(int, last_id.split("-"))):
             return
     while True:
-        streams = await redis.xread({key: cursor}, count=100, block=15000)
+        streams = await redis.xread({key: cursor}, count=100, block=EVENT_BLOCK_MS)
         for _, entries in streams or []:
             for entry_id, fields in entries:
                 cursor = entry_id.decode()

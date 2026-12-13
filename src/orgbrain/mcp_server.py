@@ -22,7 +22,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from entsearch.data import ROOT
 from orgbrain.auth import token_hash
-from orgbrain.config import Settings
+from orgbrain.config import Settings, redis_client
 from orgbrain.scope import Scope
 from orgbrain.search import LocalSearch, SearchBackend
 from orgbrain.sources import Source
@@ -200,14 +200,13 @@ def main() -> None:
     p.add_argument("--port", type=int, default=8765)
     a = p.parse_args()
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(name)s %(message)s")
-    from redis.asyncio import Redis
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     from orgbrain.memory import AppStores, MemoryStore
     from orgbrain.people import PeopleStore
 
     sessions = async_sessionmaker(create_async_engine(Settings.from_env().database_url), expire_on_commit=False)
-    app = AppStores(MemoryStore(sessions), PeopleStore(sessions), Redis.from_url(Settings.from_env().redis_url))
+    app = AppStores(MemoryStore(sessions), PeopleStore(sessions), redis_client(Settings.from_env().redis_url))
     build_server(start_loading(a.backend, a.data_dir, a.dense, a.device), app).run("streamable-http", host=a.host, port=a.port)
 
 
