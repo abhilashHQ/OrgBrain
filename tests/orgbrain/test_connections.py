@@ -78,6 +78,39 @@ async def test_roles_ownership_and_reconnect():
             assert writes[-1] == ("POST", "/connections/shared/pause", {})
 
 
+@pytest.mark.parametrize("kind", ["github", "github_pat"])
+async def test_github_repo_selection(kind):
+    calls = []
+
+    def engine(request):
+        assert request.headers["X-Internal-Token"] == "internal"
+        if request.url.path == "/connections":
+            return httpx.Response(200, json=[dict(connection(team), kind=kind),
+                                             dict(connection("other"), kind=kind, id="foreign"),
+                                             dict(connection(team), id="other-kind")])
+        calls.append((request.method, request.url.path, json.loads(request.content or b"{}")))
+        return httpx.Response(200, json={"repos": ["org/repo"], "selected": [], "token": "private"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(engine), base_url="http://syncd") as syncd:
+        app, _ = await app_for(FakeRuntime(), setup=False, syncd=syncd)
+        async with client(app, signed_in=False) as admin, client(app, signed_in=False) as member:
+            team = (await setup(admin))["workspace"]["id"]
+            assert (await accept(member, await invite(admin))).status_code == 200
+            for browser, target, status in [(member, "shared", 403), (admin, "foreign", 404), (admin, "other-kind", 404)]:
+                path = f"/api/connections/{target}"
+                assert (await browser.get(path + "/options")).status_code == status
+                assert (await browser.put(path + "/config", json={"repos": []})).status_code == status
+            assert not calls
+            path = "/api/connections/shared"
+            assert (await admin.get(path + "/options")).json() == {"repos": ["org/repo"], "selected": []}
+            assert (await admin.put(path + "/config", json={})).status_code == 422
+            for repos in [["org/repo"], []]:
+                assert (await admin.put(path + "/config", json={"repos": repos, "token": "private"})).json() == {"ok": True}
+            assert calls == [("GET", "/connections/shared/options", {}),
+                             ("PUT", "/connections/shared/config", {"repos": ["org/repo"]}),
+                             ("PUT", "/connections/shared/config", {"repos": []})]
+
+
 async def test_workspace_start_kinds_and_flow_visibility():
     flow = {"status": "pending", "device_code": "private"}
 

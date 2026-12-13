@@ -6,6 +6,7 @@ import { useEffect, useState } from "react"
 
 import { AppTile } from "@/components/ob/app-icon"
 import { ConnectDialog } from "@/components/ob/connect-dialog"
+import { RepoPicker } from "@/components/ob/repo-picker"
 import { connectorApp, connectScopes } from "@/lib/connect"
 import { relativeTime } from "@/lib/format"
 import { useMe } from "@/lib/identity"
@@ -91,7 +92,7 @@ export function TeamAppCard({ appId, kinds, accounts, reload, demoCount }: Omit<
   return (
     <li className="ob-card min-w-0 p-4" data-app-card={appId} data-source={app?.sources[0] ?? appId}>
       {appId === "google" ? <p className="mb-3 text-[15px] font-medium">google</p> : null}
-      {kinds.map((kind) => (
+      {kinds.filter((kind) => kind.kind !== "github" || kind.configured || accounts.some((a) => a.kind === "github")).map((kind) => (
         <ConnectorControls key={kind.kind} kind={kind} accounts={accounts.filter((a) => a.kind === kind.kind)}
           reload={reload} demoCount={demoCount} />
       ))}
@@ -102,8 +103,10 @@ export function TeamAppCard({ appId, kinds, accounts, reload, demoCount }: Omit<
 function ConnectorControls({ kind, accounts, reload, demoCount }: TeamAppProps) {
   const { role } = useMe()
   const [target, setTarget] = useState<Connection | "new" | null>(null)
-  const app = APPS.find((a) => a.id === kind.kind)
-  const name = app?.name ?? kind.kind.replaceAll("_", " ")
+  const github = connectorApp(kind.kind) === "github"
+  const app = APPS.find((a) => a.id === (github ? "github" : kind.kind))
+  const name = github ? (kind.auth === "token" ? "github with personal access token" : "github with device code")
+    : app?.name ?? kind.kind.replaceAll("_", " ")
   const sources = app?.sources ?? [kind.kind]
   const allowed = connectScopes(kind, role).length > 0
 
@@ -128,7 +131,7 @@ function ConnectorControls({ kind, accounts, reload, demoCount }: TeamAppProps) 
         </div>
         {kind.configured && allowed ? (
           <button className="ob-pill shrink-0 border border-ob-line px-3 text-[12.5px] leading-7 hover:bg-ob-side"
-            aria-label={connectorApp(kind.kind) === "google" ? `connect ${name}` : undefined}
+            aria-label={github || connectorApp(kind.kind) === "google" ? `connect ${name}` : undefined}
             onClick={() => setTarget("new")}>connect</button>
         ) : null}
       </div>
@@ -216,6 +219,9 @@ function AccountRow({ account, configured, reload, reconnect }: {
         ) : null}
       </div>
       {account.last_error ? <p className="mt-1 text-[12px] text-ob-error-ink">{account.last_error}</p> : null}
+      {canManage && !needsAuth && connectorApp(account.kind) === "github" ? (
+        <RepoPicker id={account.id} reload={reload} />
+      ) : null}
       {confirm ? (
         <div className="mt-2 flex flex-wrap gap-3 text-[13px]">
           <p>disconnect and remove synced documents?</p>

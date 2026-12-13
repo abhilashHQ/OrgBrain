@@ -51,6 +51,8 @@ func (e *engine) handler(token string) http.Handler {
 	}
 	mux.HandleFunc("POST /connections", e.create)
 	mux.HandleFunc("GET /connections", e.list)
+	mux.HandleFunc("GET /connections/{id}/options", e.githubOptions)
+	mux.HandleFunc("PUT /connections/{id}/config", e.githubConfig)
 	mux.HandleFunc("POST /connections/{id}/sync", e.syncNow)
 	mux.HandleFunc("POST /connections/{id}/pause", e.pause)
 	mux.HandleFunc("POST /connections/{id}/resume", e.resume)
@@ -115,7 +117,7 @@ func (e *engine) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown connector", http.StatusBadRequest)
 		return
 	}
-	if (input.Kind == "slack" || isGoogle(input.Kind)) && !slices.Contains(e.describe(connector).Scopes, input.Scope) {
+	if (input.Kind == "slack" || isGoogle(input.Kind) || isGitHub(input.Kind)) && !slices.Contains(e.describe(connector).Scopes, input.Scope) {
 		http.Error(w, "invalid scope", http.StatusBadRequest)
 		return
 	}
@@ -125,7 +127,7 @@ func (e *engine) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "validation failed", http.StatusBadRequest)
 		return
 	}
-	if input.AccountLabel == "" || input.Kind == "slack" || isGoogle(input.Kind) {
+	if input.AccountLabel == "" || input.Kind == "slack" || isGoogle(input.Kind) || isGitHub(input.Kind) {
 		input.AccountLabel = account.Label
 	}
 	result, err := e.saveConnection(ctx, connection{

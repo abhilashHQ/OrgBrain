@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from orgbrain.auth import Caller, SignedIn
+from orgbrain.auth import Admin, Caller, SignedIn
 
 router = APIRouter(prefix="/api")
 Scope = Literal["workspace", "personal"]
@@ -157,6 +157,35 @@ async def managed_connection(connection_id: Identifier, caller: SignedIn, client
 
 
 Managed = Annotated[Connection, Depends(managed_connection)]
+
+
+class RepoConfig(BaseModel):
+    repos: list[str]
+
+
+class RepoOptions(RepoConfig):
+    selected: list[str]
+
+
+async def github_connection(caller: Admin, existing: Managed) -> Connection:
+    if existing.scope != "workspace" or existing.kind not in {"github", "github_pat"}:
+        raise HTTPException(404, "connection not found")
+    return existing
+
+
+GitHubConnection = Annotated[Connection, Depends(github_connection)]
+
+
+@router.get("/connections/{connection_id}/options")
+async def repo_options(existing: GitHubConnection, client: Syncd) -> RepoOptions:
+    response = await send(client, "GET", f"/connections/{existing.id}/options", timeout=120)
+    return parse(response, TypeAdapter(RepoOptions))
+
+
+@router.put("/connections/{connection_id}/config")
+async def save_repos(config: RepoConfig, existing: GitHubConnection, client: Syncd):
+    await send(client, "PUT", f"/connections/{existing.id}/config", json=config.model_dump())
+    return {"ok": True}
 
 
 async def start(request: Request, caller: Caller, client: httpx.AsyncClient, existing: Connection | None = None):

@@ -76,6 +76,7 @@ type Cursor struct {
 	account      string
 	personal     bool
 	google       *googlePage
+	github       *githubPage
 	refresh      func(context.Context) (json.RawMessage, error)
 }
 

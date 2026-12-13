@@ -342,6 +342,11 @@ export function createOrgbrain(opts: { base?: string; fetch?: typeof fetch } = {
     sources: () => call(SourcesOverview, "/api/sources"),
     connectorKinds: () => call(z.array(ConnectorKind), "/api/connectors/kinds"),
     connections: () => call(z.array(Connection), "/api/connections", { cache: "no-store" }),
+    repoOptions: (id: string) =>
+      call(z.object({ repos: z.array(z.string()), selected: z.array(z.string()) }),
+        `/api/connections/${encodeURIComponent(id)}/options`, { cache: "no-store" }),
+    saveRepos: (id: string, repos: string[]) =>
+      call(Ok, `/api/connections/${encodeURIComponent(id)}/config`, send("PUT", { repos })),
     connect: (kind: string, scope: ConnectionScope, fields?: Record<string, string>) =>
       call(ConnectResult, "/api/connections", send("POST", { kind, scope, fields })),
     connectionFlow: (id: string, signal?: AbortSignal) =>

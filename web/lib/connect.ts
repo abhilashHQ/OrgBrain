@@ -5,6 +5,7 @@ export function connectScopes(kind: ConnectorKind, role: Role) {
 }
 
 export function connectorApp(kind: string) {
+  if (kind === "github_pat") return "github"
   return kind === "gmail" || kind === "google_drive" ? "google" : kind
 }
 

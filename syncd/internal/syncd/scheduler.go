@@ -40,6 +40,7 @@ type lease struct {
 	account                          string
 	user                             *string
 	ciphertext                       []byte
+	config                           json.RawMessage
 	cursor                           checkpoint
 	due                              time.Time
 }
@@ -59,12 +60,12 @@ func (e *engine) claim(ctx context.Context) (lease, error) {
 	err = e.db.QueryRow(ctx, `
         WITH candidate AS (
             SELECT s.connection_id, s.lane, s.lease_expires_at IS NOT NULL AS takeover,
-                   c.kind, c.workspace_id, c.owner_user_id, c.creds_ciphertext, c.account_label
+                   c.kind, c.workspace_id, c.owner_user_id, c.creds_ciphertext, c.account_label, c.config
             FROM sync_state s JOIN connections c ON c.id = s.connection_id
             WHERE s.next_run_at <= now() AND (s.lease_expires_at IS NULL OR s.lease_expires_at < now())
               AND c.status = 'active' AND ($1 OR s.lane = 'incremental')
-              -- A stale Google backfill must never restore a concurrent removal or ACL change.
-              AND (c.kind NOT IN ('gmail','google_drive') OR NOT EXISTS (
+              -- A stale backfill must never restore a concurrent removal or ACL change.
+              AND (c.kind NOT IN ('gmail','google_drive','github','github_pat') OR NOT EXISTS (
                   SELECT 1 FROM sync_state other WHERE other.connection_id=c.id
                   AND other.lane<>s.lane AND other.lease_expires_at>=now()))
             ORDER BY (s.lane = 'incremental') DESC, s.next_run_at
@@ -73,8 +74,8 @@ func (e *engine) claim(ctx context.Context) (lease, error) {
         UPDATE sync_state s SET lease_owner = $2, lease_expires_at = now() + interval '2 minutes'
         FROM candidate c WHERE s.connection_id = c.connection_id AND s.lane = c.lane
         RETURNING s.connection_id, s.lane, s.cursor, s.next_run_at, c.kind, c.workspace_id,
-                  c.owner_user_id, c.creds_ciphertext, c.account_label, c.takeover`, allowBackfill, job.owner).
-		Scan(&job.id, &job.lane, &job.cursor, &job.due, &job.kind, &job.workspace, &job.user, &job.ciphertext, &job.account, &takeover)
+                  c.owner_user_id, c.creds_ciphertext, c.account_label, c.config, c.takeover`, allowBackfill, job.owner).
+		Scan(&job.id, &job.lane, &job.cursor, &job.due, &job.kind, &job.workspace, &job.user, &job.ciphertext, &job.account, &job.config, &takeover)
 	if err == nil && takeover {
 		takeovers.Inc()
 	}
@@ -120,6 +121,20 @@ func (e *engine) fetch(ctx context.Context, job lease, changes *page) (Cursor, e
 		}
 	}()
 	cursor := Cursor{ConnectionID: job.id, Lane: job.lane, Position: job.cursor.Position}
+	if isGitHub(job.kind) {
+		cursor.github = &githubPage{}
+		if err := json.Unmarshal(job.config, &cursor.github.config); err != nil {
+			return Cursor{}, err
+		}
+		if job.lane == backfill {
+			// GitHub lanes are mutually exclusive. Both use the same tree snapshot.
+			err := e.db.QueryRow(ctx, `SELECT cursor->'position'->'repos' FROM sync_state
+				WHERE connection_id=$1 AND lane='incremental'`, job.id).Scan(&cursor.github.repos)
+			if err != nil {
+				return Cursor{}, err
+			}
+		}
+	}
 	if isGoogle(job.kind) {
 		cursor.account, cursor.personal = job.account, job.user != nil
 		cursor.refresh = func(ctx context.Context) (json.RawMessage, error) {

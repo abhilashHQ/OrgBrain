@@ -132,6 +132,10 @@ func (job lease) apply(ctx context.Context, tx pgx.Tx, item change, hashes map[s
 		return "skipped_unchanged", nil
 	}
 	hashes[doc.ExternalID] = hash
+	source := job.kind
+	if isGitHub(source) {
+		source = "github"
+	}
 	_, err := tx.Exec(ctx, `
         WITH changed AS (
             INSERT INTO documents(id,workspace_id,connection_id,source,external_id,title,body,url,author,
@@ -144,7 +148,7 @@ func (job lease) apply(ctx context.Context, tx pgx.Tx, item change, hashes map[s
             RETURNING id
         )
         INSERT INTO outbox(kind,doc_id,payload) SELECT 'upsert', id, $14 FROM changed`,
-		id, job.workspace, job.id, job.kind, doc.ExternalID, doc.Title, doc.Body, doc.URL, doc.Author, doc.UpdatedAt,
+		id, job.workspace, job.id, source, doc.ExternalID, doc.Title, doc.Body, doc.URL, doc.Author, doc.UpdatedAt,
 		hash, doc.Visibility, doc.Principals, upsertPayload())
 	return "upserted", err
 }
@@ -167,6 +171,11 @@ func (e *engine) commitPage(ctx context.Context, job lease, changes page, next C
 			job.cursor.SkippedUnsupported += next.google.skipped
 			if next.google.skipped > 0 {
 				counts["skipped_unsupported"] = int(next.google.skipped)
+			}
+		}
+		if next.github != nil {
+			if err := next.github.prepare(ctx, tx, job, &changes); err != nil {
+				return err
 			}
 		}
 		hashes, err := liveHashes(ctx, tx, job.id, changes)

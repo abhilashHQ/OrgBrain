@@ -32,6 +32,7 @@ with Operations.context(MigrationContext.configure(dialect_name="postgresql", op
     print("CREATE TABLE users(id varchar(64) PRIMARY KEY);")
     print("INSERT INTO workspaces VALUES ('redwood');")
     import_module("migrations.versions.0006_sync").upgrade()
+    import_module("migrations.versions.0011_connection_config").upgrade()
 `)
 	cmd.Dir = "../../.."
 	cmd.Stderr = os.Stderr

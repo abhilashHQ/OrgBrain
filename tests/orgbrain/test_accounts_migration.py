@@ -20,6 +20,22 @@ def test_private_context_defaults_to_shared_for_existing_data(tmp_path):
     command.downgrade(config, "0006")
 
 
+def test_connection_config(tmp_path):
+    db = tmp_path / "connections.db"
+    config = Config("alembic.ini")
+    config.set_main_option("sqlalchemy.url", f"sqlite+aiosqlite:///{db.as_posix()}")
+    command.upgrade(config, "0010")
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO connections (id,workspace_id,kind,scope,account_label,creds_ciphertext) "
+                     "VALUES ('c','ws','slack','workspace','demo',X'01')")
+    command.upgrade(config, "0011")
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT config FROM connections").fetchone() == ("{}",)
+    command.downgrade(config, "0010")
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT creds_ciphertext FROM connections").fetchone() == (b"\x01",)
+
+
 def test_unmapped_identities(tmp_path):
     db = tmp_path / "identities.db"
     config = Config("alembic.ini")

@@ -146,6 +146,7 @@ class Connection(Base):
     owner_user_id: Mapped[str | None] = mapped_column(String(64), ForeignKey("users.id"))
     account_label: Mapped[str] = mapped_column(Text)
     creds_ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
+    config: Mapped[dict] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), server_default=sql_text("'{}'"))
     status: Mapped[str] = mapped_column(String(16), server_default="active")
     last_error: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[str | None] = mapped_column(String(64), ForeignKey("users.id"))

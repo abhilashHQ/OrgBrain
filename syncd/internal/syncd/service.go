@@ -97,6 +97,11 @@ func Run(ctx context.Context) error {
 	e := engine{db: db, redis: client, cipher: secret, connectors: make(map[string]Connector),
 		maxLag: int64(maxLag), publicURL: publicURL, shutdown: ctx.Done()}
 	e.connectors["slack"] = slackConnector{baseURL: "https://slack.com/api/", limiter: limiter{redis: client, kind: "slack"}}
+	github := githubConnector{baseURL: "https://api.github.com", loginURL: "https://github.com/login",
+		limiter: limiter{redis: client, kind: "github"}}
+	e.connectors["github"] = github
+	github.pat = true
+	e.connectors["github_pat"] = github
 	days, err := envInt("SYNCD_GMAIL_BACKFILL_DAYS", 365, 1)
 	if err != nil {
 		return err
