@@ -5,7 +5,7 @@
 //   npm run dev                      # or npm run build && npm start
 //   node e2e/app-smoke.mjs
 //
-// Env: E2E_BASE_URL (default http://localhost:3000), PLAYWRIGHT_CHROMIUM_PATH.
+// Env: ORGBRAIN_E2E_EMAIL, ORGBRAIN_E2E_PASSWORD, E2E_BASE_URL (default http://localhost:3000), PLAYWRIGHT_CHROMIUM_PATH.
 
 import { mkdirSync } from "node:fs"
 import path from "node:path"
@@ -17,6 +17,8 @@ import { chromium } from "playwright"
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const SHOTS = path.join(ROOT, "e2e", "screenshots")
 const BASE = process.env.E2E_BASE_URL ?? "http://localhost:3000"
+const { ORGBRAIN_E2E_EMAIL: email, ORGBRAIN_E2E_PASSWORD: password } = process.env
+if (!email || !password) throw new Error("set ORGBRAIN_E2E_EMAIL and ORGBRAIN_E2E_PASSWORD for an admin account")
 const QUESTION = "what did we decide about the canary rollout?"
 const MEMORY = "the billing service moved to the payments team in october"
 
@@ -53,15 +55,14 @@ const errors = []
 page.on("pageerror", (e) => errors.push(e.message))
 
 try {
-  // Who are you
-  await page.goto(BASE)
-  const picker = page.getByRole("dialog")
-  await picker.getByText("who are you?").waitFor()
-  await picker.getByText("admins can approve memories").waitFor()
-  await axe(page, "person picker")
-  await picker.getByRole("button", { name: /Monica Patel/ }).click()
-  await picker.waitFor({ state: "detached" })
-  check((await page.locator("aside").innerText()).includes("Monica Patel"), "signed in as monica patel")
+  await page.goto(`${BASE}/login`)
+  await axe(page, "login")
+  await page.getByLabel("email").fill(email)
+  await page.getByLabel("password").fill(password)
+  await page.getByRole("button", { name: "log in" }).click()
+  await page.locator("aside").waitFor()
+  const me = await (await page.request.get(`${BASE}/api/me`)).json()
+  check(me.role === "admin" && (await page.locator("aside").innerText()).includes(me.user.name), "signed in as admin")
 
   // Chat
   await page.getByRole("button", { name: QUESTION }).click()
@@ -101,7 +102,7 @@ try {
   await page.getByRole("tab", { name: "remembered" }).click()
   const remembered = page.locator('[data-memory][data-status="approved"]', { hasText: MEMORY }).first()
   await remembered.waitFor()
-  check((await remembered.innerText()).includes("approved by Monica Patel"), "approved note is remembered")
+  check((await remembered.innerText()).includes(`approved by ${me.user.name}`), "approved note is remembered")
   await shot(page, "memory-remembered")
   await axe(page, "memory remembered")
   await remembered.hover()

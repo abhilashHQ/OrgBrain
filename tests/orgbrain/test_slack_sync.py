@@ -84,3 +84,9 @@ async def test_backfill_indexes_human_messages_once():
     latest = {r.doc_id: r.payload["content"] for r in rows}
     assert latest == {thread_doc_id("C1", "1.0"): "Maya Patel: who owns acme?\nKevin Wu: Kevin does",
                       thread_doc_id("C1", "2.0"): "Kevin Wu: acme renewal moved to Thursday"}
+    assert await backfill(BackfillClient(), sm, pause=0, workspace_id="team") == 3
+    async with sm() as s:
+        rows = (await s.scalars(select(Outbox).where(Outbox.doc_id == thread_doc_id("C1", "1.0", "team"))
+                                .order_by(Outbox.id))).all()
+        assert len(rows) == 2 and rows[-1].payload["workspace_id"] == "team"
+        assert rows[-1].payload["content"] == latest[thread_doc_id("C1", "1.0")]

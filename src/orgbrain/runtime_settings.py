@@ -9,7 +9,10 @@ from orgbrain.db import AppSetting
 
 RUNTIMES = {"codex", "api"}
 EFFORTS = {"minimal", "low", "medium", "high"}
-KEY = "runtime"
+
+
+def runtime_key(workspace_id: str) -> str:
+    return "runtime" if workspace_id == "redwood" else f"runtime:{workspace_id}"
 
 
 @dataclass(frozen=True)
@@ -59,20 +62,20 @@ class RuntimeSettings:
         self.sessions, self.defaults, self.build = sessions, defaults, build
         self._built: dict[RuntimeConfig, object] = {}
 
-    async def get(self) -> RuntimeConfig:
+    async def get(self, workspace_id: str = "redwood") -> RuntimeConfig:
         async with self.sessions() as s:
-            row = await s.get(AppSetting, KEY)
+            row = await s.get(AppSetting, runtime_key(workspace_id))
         names = {f.name for f in fields(RuntimeConfig)}
         return replace(self.defaults, **{k: v for k, v in (row.value if row else {}).items() if k in names})
 
-    async def set(self, cfg: RuntimeConfig) -> RuntimeConfig:
+    async def set(self, cfg: RuntimeConfig, workspace_id: str = "redwood") -> RuntimeConfig:
         cfg = validate(cfg)
         async with self.sessions.begin() as s:
-            await s.merge(AppSetting(key=KEY, value=asdict(cfg)))
+            await s.merge(AppSetting(key=runtime_key(workspace_id), value=asdict(cfg)))
         return cfg
 
-    async def runtime(self):
-        cfg = await self.get()
+    async def runtime(self, workspace_id: str = "redwood"):
+        cfg = await self.get(workspace_id)
         if cfg not in self._built:
             self._built[cfg] = self.build(cfg)
         return self._built[cfg]

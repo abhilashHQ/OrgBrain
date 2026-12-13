@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from orgbrain.db import Base, ConversationStore, Outbox, Person
+from orgbrain.db import Base, ConversationStore, Membership, Outbox, Person, User
 from orgbrain.memory import MemoryStore
 
 
@@ -18,7 +18,9 @@ async def store():
         await conn.run_sync(Base.metadata.create_all)
     sm = ConversationStore(engine).sessions
     async with sm.begin() as s:
-        s.add_all([Person(id="maria", name="Maria Lopez", is_admin=True), Person(id="sam", name="Sam Ortiz")])
+        s.add_all([User(id="maria", name="Maria Lopez", email="maria@example.com", password_hash="unused"),
+                   Membership(workspace_id="redwood", user_id="maria", role="admin"),
+                   Person(id="sam", name="Sam Ortiz", is_admin=True)])
     return MemoryStore(sm), sm
 
 

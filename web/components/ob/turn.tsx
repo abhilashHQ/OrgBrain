@@ -6,7 +6,7 @@ import { useEffect, useState } from "react"
 import { Answer, type OpenDoc } from "@/components/ob/answer"
 import { Steps } from "@/components/ob/steps"
 import { Avatar } from "@/components/cast/cast"
-import { useIdentity } from "@/lib/identity"
+import { useMe } from "@/lib/identity"
 import { orgbrain, OrgbrainError, type Memory } from "@/lib/orgbrain"
 import type { TurnState } from "@/lib/turn"
 
@@ -15,7 +15,7 @@ export function memoriesChanged() {
 }
 
 function MemoryProposal({ id }: { id: number }) {
-  const { person } = useIdentity()
+  const { role } = useMe()
   const [memory, setMemory] = useState<Memory | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -32,11 +32,10 @@ function MemoryProposal({ id }: { id: number }) {
   }, [id])
 
   const decide = async (action: "approve" | "reject") => {
-    if (!person) return
     setBusy(true)
     setError(null)
     try {
-      setMemory(await orgbrain.decide(id, action, person.id))
+      setMemory(await orgbrain.decide(id, action))
       memoriesChanged()
     } catch (e) {
       setError(e instanceof OrgbrainError && e.status === 403 ? "you need to be an admin for that" : "that didn't go through, try again")
@@ -64,7 +63,7 @@ function MemoryProposal({ id }: { id: number }) {
           {memory.status}
           {memory.decided_by_name ? ` by ${memory.decided_by_name}` : ""}
         </p>
-      ) : person?.is_admin ? (
+      ) : role === "admin" ? (
         <div className="grid gap-2" role="group" aria-label="decide">
           <Choice k="A" disabled={busy} onClick={() => decide("approve")} text="approve, remember it" />
           <Choice k="B" disabled={busy} onClick={() => decide("reject")} text="reject, leave it out" />

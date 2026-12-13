@@ -88,6 +88,42 @@ describe("ask", () => {
 })
 
 describe("json calls", () => {
+  it("uses the session for chat and memory ownership", async () => {
+    const { f, calls } = fakeFetch(({ url }) => {
+      if (url === "/api/conversations") return Response.json([])
+      if (url === "/api/memories") return Response.json({ id: 12 })
+      return Response.json({ detail: "admin required" }, { status: 403 })
+    })
+    const api = createOrgbrain({ fetch: f })
+    expect(await api.conversations()).toEqual([])
+    expect(await api.propose("freeze", "chat")).toEqual({ id: 12 })
+    expect(JSON.parse(String(calls[1].init?.body))).toEqual({ text: "freeze", conversation_id: "chat" })
+    await expect(api.decide(12, "approve")).rejects.toMatchObject({ status: 403, message: "admin required" })
+    expect(calls[2].init?.body).toBeUndefined()
+  })
+
+  it("changes workspace and demo identity through separate session operations", async () => {
+    const { f, calls } = fakeFetch(() => Response.json({ ok: true }))
+    const api = createOrgbrain({ fetch: f })
+    await api.switchWorkspace("redwood")
+    await api.actAs("maria")
+    await api.actAs(null)
+    expect(calls.map(({ url, init }) => [url, JSON.parse(String(init?.body))])).toEqual([
+      ["/api/me/workspace", { workspace_id: "redwood" }],
+      ["/api/me/acting-as", { person_id: "maria" }],
+      ["/api/me/acting-as", { person_id: null }],
+    ])
+  })
+
+  it("only exposes the raw token in the create response", async () => {
+    const { f } = fakeFetch(({ init }) => init?.method === "POST"
+      ? Response.json({ id: "1", token: "secret" })
+      : Response.json([{ id: "1", name: "local", created_at: "today", last_used_at: null, token: "secret" }]))
+    const api = createOrgbrain({ fetch: f })
+    expect(await api.createToken("local")).toEqual({ token: "secret" })
+    expect(await api.tokens()).toEqual([{ id: "1", name: "local", created_at: "today", last_used_at: null }])
+  })
+
   it("encodes doc ids segment by segment and reports server errors", async () => {
     const { f, calls } = fakeFetch(({ url }) =>
       url.includes("missing")
@@ -104,7 +140,7 @@ describe("json calls", () => {
   it("reads pydantic 422 details", async () => {
     const { f } = fakeFetch(() => Response.json({ detail: [{ msg: "Value error, text is empty" }] }, { status: 422 }))
     const err = await createOrgbrain({ fetch: f })
-      .propose(" ", "maria")
+      .propose(" ")
       .catch((e) => e)
     expect([err.status, err.message]).toEqual([422, "Value error, text is empty"])
   })

@@ -146,38 +146,40 @@ class PeopleStore:
     def __init__(self, sessions):
         self.sessions = sessions
 
-    async def replace_all(self, people: list[dict]) -> None:
+    async def replace_all(self, people: list[dict], workspace_id: str = "redwood") -> None:
         async with self.sessions.begin() as s:
-            admins = set((await s.execute(select(Person.id).where(Person.is_admin))).scalars())
-            await s.execute(delete(Person))
+            scope = Person.workspace_id == workspace_id
+            admins = set(await s.scalars(select(Person.id).where(scope, Person.is_admin)))
+            await s.execute(delete(Person).where(scope))
             for p in people:
                 text = " ".join([p["name"], p.get("email") or "", p.get("role") or "", p.get("team") or "",
                                  *p.get("topics", []), *p.get("aliases", [])]).lower()
-                s.add(Person(**{k: p.get(k) for k in ("id", "name", "email", "role", "team")},
+                s.add(Person(workspace_id=workspace_id, **{k: p.get(k) for k in ("id", "name", "email", "role", "team")},
                              aliases=list(p.get("aliases", [])), topics=p.get("topics", []), sources=p.get("sources", {}),
                              doc_count=p.get("doc_count", 0), search_text=text, is_admin=p["id"] in admins))
 
-    async def get(self, pid: str) -> dict | None:
+    async def get(self, pid: str, workspace_id: str = "redwood") -> dict | None:
         async with self.sessions() as s:
-            p = await s.get(Person, pid)
+            p = await s.scalar(select(Person).where(Person.id == pid, Person.workspace_id == workspace_id))
             return _row(p) if p else None
 
-    async def find(self, query: str, k: int = 10) -> list[dict]:
+    async def find(self, query: str, k: int = 10, workspace_id: str = "redwood") -> list[dict]:
         terms = [t for t in re.findall(r"\w+", query.lower()) if len(t) > 1]
         async with self.sessions() as s:
-            rows = (await s.execute(select(Person))).scalars().all()
+            rows = (await s.scalars(select(Person).where(Person.workspace_id == workspace_id))).all()
         if not terms:
             return [_row(p) for p in sorted(rows, key=lambda p: -p.doc_count)][:k]
         scored = [(sum(t in p.search_text for t in terms), p.doc_count, p) for p in rows]
         return [_row(p) for n, _, p in sorted(scored, key=lambda x: (-x[0], -x[1])) if n][:k]
 
-    async def set_admin(self, ids: list[str], flag: bool) -> None:
+    async def set_admin(self, ids: list[str], flag: bool, workspace_id: str = "redwood") -> None:
         async with self.sessions.begin() as s:
-            await s.execute(update(Person).where(Person.id.in_(ids)).values(is_admin=flag))
+            await s.execute(update(Person).where(Person.workspace_id == workspace_id, Person.id.in_(ids)).values(is_admin=flag))
 
-    async def admins(self) -> list[dict]:
+    async def admins(self, workspace_id: str = "redwood") -> list[dict]:
         async with self.sessions() as s:
-            return [_row(p) for p in (await s.execute(select(Person).where(Person.is_admin).order_by(Person.id))).scalars()]
+            q = select(Person).where(Person.workspace_id == workspace_id, Person.is_admin).order_by(Person.id)
+            return [_row(p) for p in await s.scalars(q)]
 
 
 def build(docstore, limit: int | None, llm: bool) -> list[dict]:

@@ -1,7 +1,7 @@
 from datetime import datetime
 
-from sqlalchemy import (JSON, Boolean, DateTime, ForeignKey, Identity, Integer, PrimaryKeyConstraint, String, Text, func,
-                        select)
+from sqlalchemy import (JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Identity, Integer, PrimaryKeyConstraint,
+                        String, Text, func, select)
 from sqlalchemy import text as sql_text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -11,7 +11,72 @@ class Base(DeclarativeBase):
     pass
 
 
-class Conversation(Base):
+class Workspace(Base):
+    __tablename__ = "workspaces"
+    __table_args__ = (CheckConstraint("kind IN ('team', 'demo')"),)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    slug: Mapped[str] = mapped_column(String(128), unique=True)
+    kind: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (CheckConstraint("email = lower(email)"),)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+    name: Mapped[str] = mapped_column(String(128))
+    password_hash: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Membership(Base):
+    __tablename__ = "memberships"
+    __table_args__ = (CheckConstraint("role IN ('admin', 'member')"),)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    role: Mapped[str] = mapped_column(String(16))
+
+
+class Invite(Base):
+    __tablename__ = "invites"
+    __table_args__ = (CheckConstraint("role IN ('admin', 'member')"),)
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    email: Mapped[str] = mapped_column(String(320))
+    role: Mapped[str] = mapped_column(String(16))
+    created_by: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ApiToken(Base):
+    __tablename__ = "api_tokens"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    name: Mapped[str] = mapped_column(String(128))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserIdentity(Base):
+    __tablename__ = "identities"
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
+    provider: Mapped[str] = mapped_column(String(64), primary_key=True)
+    external_id: Mapped[str] = mapped_column(String(256), primary_key=True)
+    email: Mapped[str | None] = mapped_column(String(320))
+
+
+class WorkspaceScoped:
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True, server_default="redwood")
+
+
+class Conversation(WorkspaceScoped, Base):
     __tablename__ = "conversations"
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     runtime: Mapped[str] = mapped_column(String(32))
@@ -42,7 +107,7 @@ class Outbox(Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 
 
-class Memory(Base):
+class Memory(WorkspaceScoped, Base):
     __tablename__ = "memories"
     id: Mapped[int] = mapped_column(Integer, Identity(), primary_key=True)
     text: Mapped[str] = mapped_column(Text)
@@ -54,7 +119,7 @@ class Memory(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-class Person(Base):
+class Person(WorkspaceScoped, Base):
     __tablename__ = "people"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(128))
@@ -69,7 +134,7 @@ class Person(Base):
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sql_text("false"))
 
 
-class ConnectorSource(Base):
+class ConnectorSource(WorkspaceScoped, Base):
     __tablename__ = "sources"
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     kind: Mapped[str] = mapped_column(String(16))
@@ -100,7 +165,9 @@ class SlackEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-def enqueue(session, kind: str, doc_id: str, payload: dict | None = None) -> None:
+def enqueue(session, kind: str, doc_id: str, payload: dict | None = None, *, workspace_id: str = "redwood") -> None:
+    if workspace_id != "redwood":
+        payload = {**(payload or {}), "workspace_id": workspace_id}
     session.add(Outbox(kind=kind, doc_id=doc_id, payload=payload or {}))
 
 
@@ -115,12 +182,15 @@ class ConversationStore:
             return c.runtime_session_id if c and (runtime is None or c.runtime == runtime) else None
 
     async def save_turn(self, cid: str, runtime: str, session_id: str | None, question: str, answer_text: str,
-                        citations: list[dict], user_id: str | None = None) -> None:
+                        citations: list[dict], user_id: str | None = None, workspace_id: str = "redwood") -> None:
         async with self.sessions.begin() as s:
             c = await s.get(Conversation, cid)
             if c is None:
-                c = Conversation(id=cid, runtime=runtime, user_id=user_id, title=" ".join(question.split())[:80])
+                c = Conversation(id=cid, runtime=runtime, user_id=user_id, workspace_id=workspace_id,
+                                 title=" ".join(question.split())[:80])
                 s.add(c)
+            elif c.workspace_id != workspace_id or c.user_id != user_id:
+                raise LookupError("no conversation")
             if session_id:
                 c.runtime, c.runtime_session_id = runtime, session_id
             c.updated_at = func.now()
@@ -133,17 +203,22 @@ class ConversationStore:
             rows = (await s.execute(select(Message).where(Message.conversation_id == cid).order_by(Message.id))).scalars()
             return [{"role": m.role, "text": m.text, "citations": m.citations} for m in rows]
 
-    async def list_for(self, user_id: str, limit: int = 50) -> list[dict]:
-        q = (select(Conversation).where(Conversation.user_id == user_id)
+    async def list_for(self, user_id: str, workspace_id: str = "redwood", limit: int = 50) -> list[dict]:
+        q = (select(Conversation).where(Conversation.user_id == user_id, Conversation.workspace_id == workspace_id)
              .order_by(Conversation.updated_at.desc(), Conversation.id).limit(limit))
         async with self.sessions() as s:
             return [{"id": c.id, "title": c.title, "updated_at": c.updated_at.isoformat()}
                     for c in (await s.execute(q)).scalars()]
 
-    async def get(self, cid: str) -> dict | None:
+    async def owned(self, cid: str, user_id: str | None, workspace_id: str, *, slack: bool = False) -> Conversation | None:
+        query = select(Conversation).where(Conversation.id == cid, Conversation.workspace_id == workspace_id)
+        if not slack:
+            query = query.where(Conversation.user_id == user_id)
         async with self.sessions() as s:
-            c = await s.get(Conversation, cid)
-            if c is None:
-                return None
-            info = {"id": c.id, "title": c.title, "user_id": c.user_id}
-        return {**info, "messages": await self.messages(cid)}
+            return await s.scalar(query)
+
+    async def get(self, cid: str, user_id: str, workspace_id: str) -> dict | None:
+        c = await self.owned(cid, user_id, workspace_id)
+        if c is None:
+            return None
+        return {"id": c.id, "title": c.title, "user_id": c.user_id, "messages": await self.messages(cid)}

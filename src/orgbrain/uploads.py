@@ -1,12 +1,24 @@
 """Files uploaded from the Sources page land in one managed folder, synced through the folder connector."""
 
 import asyncio
+import hashlib
 from pathlib import Path, PurePath
 
 from sqlalchemy import func, select
 
 from orgbrain.connectors.folder import SUFFIXES
-from orgbrain.db import ConnectorSource, Outbox, SourceFile
+from orgbrain.db import ConnectorSource, Memory, Outbox, SourceFile
+
+
+def upload_id(workspace_id: str) -> str:
+    if workspace_id == "redwood":
+        return "uploads"
+    return "uploads-" + hashlib.sha256(workspace_id.encode()).hexdigest()[:32]
+
+
+def upload_root(root: Path, workspace_id: str) -> Path:
+    # Redwood sync walks the original folder recursively, so other folders must be siblings.
+    return root if workspace_id == "redwood" else root.with_name(f"{root.name}-{upload_id(workspace_id)}")
 
 
 def save_uploads(root: Path, files: list[tuple[str, bytes]]) -> list[str]:
@@ -24,16 +36,36 @@ def save_uploads(root: Path, files: list[tuple[str, bytes]]) -> list[str]:
     return saved
 
 
-async def sources_overview(sessions, docs) -> dict:
+async def document_in_workspace(sessions, doc_id: str, workspace_id: str) -> bool:
     async with sessions() as s:
-        connectors = (await s.execute(select(ConnectorSource).order_by(ConnectorSource.id))).scalars().all()
+        if doc_id.startswith("memory:"):
+            mid = doc_id.removeprefix("memory:")
+            if not mid.isdecimal() or len(mid) > 10 or int(mid) > 2_147_483_647:
+                return False
+            return bool(await s.scalar(select(Memory.id).where(Memory.id == int(mid), Memory.status == "approved",
+                                       Memory.workspace_id == workspace_id)))
+        if doc_id.startswith(("file:", "slack-live:")):
+            return bool(await s.scalar(select(SourceFile.doc_id).join(ConnectorSource).where(
+                SourceFile.doc_id == doc_id, ConnectorSource.workspace_id == workspace_id)))
+        return workspace_id == "redwood"
+
+
+async def sources_overview(sessions, docs, workspace_id: str) -> dict:
+    async with sessions() as s:
+        connectors = (await s.scalars(select(ConnectorSource).where(ConnectorSource.workspace_id == workspace_id)
+                                      .order_by(ConnectorSource.id))).all()
         files = {}
         for c in connectors:
             files[c.id] = list((await s.execute(select(SourceFile.doc_id).where(SourceFile.source_id == c.id))).scalars())
-        pending = (await s.execute(select(func.count()).select_from(Outbox).where(Outbox.published_at.is_(None)))).scalar_one()
-    corpus = await asyncio.to_thread(docs.counts) if docs is not None else {}
+        pending = await s.scalar(select(func.count()).select_from(Outbox).where(Outbox.published_at.is_(None),
+                                 func.coalesce(Outbox.payload["workspace_id"].as_string(), "redwood") == workspace_id))
+        memories = await s.scalars(select(Memory.id).where(Memory.workspace_id == workspace_id, Memory.status == "approved"))
+        live_ids = {f"memory:{mid}" for mid in memories}
+        for ids in files.values():
+            live_ids.update(ids)
+    corpus = await asyncio.to_thread(docs.counts, live_ids, workspace_id == "redwood") if docs is not None else {}
     indexed = {cid: len(await asyncio.to_thread(docs.has, ids)) if docs is not None else 0 for cid, ids in files.items()}
     return {"corpus": corpus, "pending": pending, "connectors": [
-        {"id": c.id, "kind": c.kind, "path": (c.config or {}).get("path"),
+        {"id": "uploads" if c.id == upload_id(workspace_id) else c.id, "kind": c.kind, "path": (c.config or {}).get("path"),
          "last_synced_at": c.last_synced_at.isoformat() if c.last_synced_at else None,
          "files": len(files[c.id]), "indexed": indexed[c.id]} for c in connectors]}

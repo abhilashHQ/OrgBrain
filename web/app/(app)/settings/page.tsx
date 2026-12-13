@@ -1,8 +1,10 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 
 import { Avatar } from "@/components/cast/cast"
+import { AccountSettings } from "@/components/ob/account-settings"
+import { useMe } from "@/lib/identity"
 import { orgbrain, type Health, type RuntimeConfig } from "@/lib/orgbrain"
 import { cn } from "@/lib/utils"
 
@@ -24,6 +26,7 @@ const INPUT =
   "h-11 rounded-[14px] bg-ob-panel px-4 text-[15px] outline-none placeholder:text-ob-muted focus-visible:outline-2 focus-visible:outline-ob-ink"
 
 export default function SettingsPage() {
+  const { role, workspace } = useMe()
   const [cfg, setCfg] = useState<RuntimeConfig | null>(null)
   const [envPresent, setEnvPresent] = useState<boolean | null>(null)
   const [health, setHealth] = useState<Health | null>(null)
@@ -31,14 +34,11 @@ export default function SettingsPage() {
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
 
-  const refreshHealth = useCallback(
-    () =>
-      orgbrain
-        .health()
-        .then(setHealth)
-        .catch(() => setHealth(null)),
-    [],
-  )
+  function refreshHealth(runtime: RuntimeConfig) {
+    return orgbrain.health()
+      .then(({ status }) => setHealth({ status, runtime: runtime.runtime, model: runtime.model }))
+      .catch(() => setHealth(null))
+  }
 
   useEffect(() => {
     let live = true
@@ -48,12 +48,9 @@ export default function SettingsPage() {
         if (!live) return
         setCfg(s.runtime)
         setEnvPresent(s.env_present)
+        void refreshHealth(s.runtime)
       })
       .catch(() => live && setError("couldn't load settings. is the api running?"))
-    orgbrain
-      .health()
-      .then((h) => live && setHealth(h))
-      .catch(() => {})
     return () => {
       live = false
     }
@@ -73,7 +70,7 @@ export default function SettingsPage() {
       const s = await orgbrain.settings()
       setEnvPresent(s.env_present)
       setSaved(true)
-      await refreshHealth()
+      await refreshHealth(s.runtime)
     } catch (e) {
       setError(e instanceof Error ? e.message : "couldn't save")
     } finally {
@@ -84,10 +81,12 @@ export default function SettingsPage() {
   return (
     <div className="mx-auto w-full max-w-[920px] px-6 pt-16 pb-16">
       <h1>settings</h1>
-      <p className="mt-3 text-ob-ink-2">which model answers. changes apply to the next question.</p>
+      <p className="mt-3 text-ob-ink-2">{workspace.name}</p>
+      <AccountSettings />
 
-      {cfg ? (
+      {cfg && role === "admin" ? (
         <section className="ob-card mt-8 flex flex-col gap-6 p-6" aria-label="model">
+          <h2 className="text-[16px] font-medium">answer model</h2>
           <div role="radiogroup" aria-label="runtime" className="ob-pill inline-flex self-start bg-ob-panel p-1">
             {(
               [

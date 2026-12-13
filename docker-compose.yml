@@ -83,6 +83,7 @@ services:
     environment:
       <<: *env
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ORGBRAIN_PUBLIC_URL: ${ORGBRAIN_PUBLIC_URL:-}
     volumes: [data:/app/data, codex:/root/.codex]
     ports: ["127.0.0.1:${ORGBRAIN_API_PORT:-8000}:8000"]
     depends_on:
@@ -120,6 +121,7 @@ services:
       ORGBRAIN_SLACK_BOT_TOKEN: ${ORGBRAIN_SLACK_BOT_TOKEN:-}
       ORGBRAIN_SLACK_APP_TOKEN: ${ORGBRAIN_SLACK_APP_TOKEN:-}
       ORGBRAIN_SLACK_USERS: ${ORGBRAIN_SLACK_USERS:-{}}
+      ORGBRAIN_SLACK_WORKSPACE: ${ORGBRAIN_SLACK_WORKSPACE:-redwood}
     volumes: [data:/app/data, codex:/root/.codex]
     depends_on: [api]
     restart: unless-stopped

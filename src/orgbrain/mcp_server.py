@@ -8,6 +8,7 @@ API-key runtime, any MCP client) reuses them. Calls are serialized: the GPU mode
 """
 
 import argparse
+import json
 import logging
 import sys
 import threading
@@ -86,13 +87,19 @@ def build_server(load: "Future[SearchBackend]", app=None) -> MCPServer:
         async def propose_memory(fact: str, proposed_by: str | None = None,
                                  conversation_id: str | None = None) -> dict[str, Any]:
             """Propose a fact, decision or convention the company should keep knowing. An admin reviews it before it
-            becomes searchable as source `memory`. Pass proposed_by as the teammate's id and conversation_id as the
-            conversation id, both from the (Teammate: ...; conversation ...) line, when you have them."""
+            becomes searchable as source `memory`. Always pass the conversation_id from the conversation line."""
             if not fact.strip():
                 raise ToolError("fact is empty")
             if conversation_id and len(conversation_id) > 32:
                 raise ToolError("conversation_id is the 32-character id from the conversation line")
-            mid = await app.memories.propose(fact, proposed_by, conversation_id)
+            if app.redis is not None:
+                context = await app.redis.get(f"conversation:{conversation_id}") if conversation_id else None
+                if not context:
+                    raise ToolError("an active conversation is required")
+                workspace_id, proposed_by = json.loads(context)
+                mid = await app.memories.propose(fact, proposed_by, conversation_id, workspace_id=workspace_id)
+            else:
+                mid = await app.memories.propose(fact, proposed_by, conversation_id)
             return {"id": mid, "status": "pending", "note": "An admin reviews it on the Memory page before it is searchable."}
 
         @server.tool(structured_output=True)
@@ -153,13 +160,14 @@ def main() -> None:
     p.add_argument("--port", type=int, default=8765)
     a = p.parse_args()
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="%(asctime)s %(name)s %(message)s")
+    from redis.asyncio import Redis
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     from orgbrain.memory import AppStores, MemoryStore
     from orgbrain.people import PeopleStore
 
     sessions = async_sessionmaker(create_async_engine(Settings.from_env().database_url), expire_on_commit=False)
-    app = AppStores(MemoryStore(sessions), PeopleStore(sessions))
+    app = AppStores(MemoryStore(sessions), PeopleStore(sessions), Redis.from_url(Settings.from_env().redis_url))
     build_server(start_loading(a.backend, a.data_dir, a.dense, a.device), app).run("streamable-http", host=a.host, port=a.port)
 
 

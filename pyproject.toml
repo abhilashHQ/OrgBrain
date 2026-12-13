@@ -34,6 +34,7 @@ demo = [
     "uvicorn>=0.54",
 ]
 app = [
+    "argon2-cffi>=23.1",
     "mcp>=2.3,<3",
     "fastapi>=0.115",
     "sse-starlette>=3.5",
@@ -76,7 +77,7 @@ dev = [
     "bm25s",
     "tabulate>=0.10.0",
     "aiosqlite>=0.20",
-    "fakeredis>=2.26",
+    "fakeredis[lua]>=2.26",
 ]
 
 [build-system]

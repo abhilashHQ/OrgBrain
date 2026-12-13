@@ -10,7 +10,7 @@ import { DocViewer } from "@/components/ob/doc-viewer"
 import { Turn } from "@/components/ob/turn"
 import { ChatContainerContent, ChatContainerRoot } from "@/components/ui/chat-container"
 import { PromptInput, PromptInputTextarea } from "@/components/ui/prompt-input"
-import { chatsChanged, useIdentity } from "@/lib/identity"
+import { chatsChanged, useMe } from "@/lib/identity"
 import { orgbrain, OrgbrainError, type Citation, type Conversation } from "@/lib/orgbrain"
 import { startTurn, turnReducer, type TurnAction, type TurnState } from "@/lib/turn"
 
@@ -64,7 +64,8 @@ function fromHistory(c: Conversation): TurnState[] {
 }
 
 export function Chat({ conversationId, initialInput = "" }: { conversationId?: string; initialInput?: string }) {
-  const { person, ready } = useIdentity()
+  const me = useMe()
+  const person = me.acting_as ?? me.user
   const [cid, setCid] = useState<string | null>(conversationId ?? null)
   const [turns, setTurns] = useState<TurnState[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -104,7 +105,7 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
   const send = useCallback(
     async (message: string, opts: { rerun?: boolean; replace?: number } = {}) => {
       const text = message.trim()
-      if (!text || !person) return
+      if (!text) return
       abort.current?.abort()
       const controller = new AbortController()
       abort.current = controller
@@ -118,7 +119,7 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
       const update = (a: TurnAction) => setTurns((ts) => ts.map((t, i) => (i === index ? turnReducer(t, a) : t)))
       try {
         const outcome = await orgbrain.ask(
-          { message: text, conversation_id: cidRef.current, user_id: person.id, rerun: opts.rerun },
+          { message: text, conversation_id: cidRef.current, rerun: opts.rerun },
           (event) => {
             if (event.event === "answer" && cidRef.current !== event.data.conversation_id) {
               cidRef.current = event.data.conversation_id
@@ -137,7 +138,7 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
         else update({ type: "fail", status: "error", error: e instanceof Error ? e.message : String(e) })
       }
     },
-    [person],
+    [],
   )
 
   const submit = () => {
@@ -158,7 +159,7 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
   const openDoc: OpenDoc = useCallback((citation, trigger) => setViewing({ citation, trigger }), [])
   const closeDoc = useCallback(() => setViewing(null), [])
   const empty = !turns.length && !conversationId
-  const first = person?.name.split(" ")[0]?.toLowerCase()
+  const first = person.name.split(" ")[0]?.toLowerCase()
 
   const composer = (
     <div className="rounded-[18px] border border-ob-line bg-ob-bg shadow-[var(--ob-shadow)]">
@@ -167,13 +168,12 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
         onValueChange={setInput}
         onSubmit={submit}
         isLoading={running}
-        disabled={ready && !person}
         className="rounded-[18px] border-0 bg-transparent p-2 pl-3 shadow-none"
       >
         <div className="flex items-end gap-2">
           <PromptInputTextarea
             aria-label="ask orgbrain"
-            placeholder={ready && !person ? "pick who you are first" : "ask anything, or tell me something to remember"}
+            placeholder="ask anything, or tell me something to remember"
             className="min-h-[44px] text-[14.5px] text-ob-ink placeholder:text-ob-muted"
           />
           {running ? (
@@ -189,7 +189,7 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
             <button
               type="button"
               onClick={submit}
-              disabled={!person || !input.trim()}
+              disabled={!input.trim()}
               aria-label="send"
               className="ob-pill mb-1 flex size-8 shrink-0 items-center justify-center bg-ob-ink text-white disabled:opacity-30"
             >
@@ -213,7 +213,6 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
               <button
                 key={s}
                 type="button"
-                disabled={!person}
                 onClick={() => void send(s)}
                 className="ob-pill border border-ob-line bg-ob-bg px-3 py-1.5 text-[12.5px] text-ob-ink-2 hover:bg-ob-side hover:text-ob-ink disabled:opacity-50"
               >

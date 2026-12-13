@@ -1,12 +1,13 @@
 import json
 
+import fakeredis
 import httpx
-import pytest
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from orgbrain.api import create_app
-from orgbrain.db import Base, ConversationStore
+from orgbrain.auth import session_data
+from orgbrain.db import Base, ConversationStore, Membership, User, Workspace
 from orgbrain.runtime.events import Done, Message, ToolCall, ToolResult
 
 HIT = {"ref": "a1b2c3", "doc_id": "d1", "source": "confluence", "title": "Runbook", "snippet": "", "score": 1.0}
@@ -36,15 +37,29 @@ def parse_sse(text):
     return events
 
 
-async def app_for(runtime):
+async def app_for(runtime, *, setup=True, **kwargs):
     engine = create_async_engine("sqlite+aiosqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     store = ConversationStore(engine)
-    return create_app(runtime, store), store
+    redis = fakeredis.aioredis.FakeRedis()
+    async with store.sessions.begin() as s:
+        s.add(Workspace(id="redwood", name="Redwood Inference", slug="redwood", kind="demo"))
+        if setup:
+            s.add(User(id="maria", email="maria@example.org", name="Maria Lopez", password_hash="unused"))
+            await s.flush()
+            s.add(Membership(user_id="maria", workspace_id="redwood", role="admin"))
+            await redis.set("session:test", session_data("maria", "redwood"))
+    return create_app(runtime, store, redis=redis, **kwargs), store
+
+
+def client(app, *, signed_in=True, ip="127.0.0.1", base_url="http://t"):
+    transport = httpx.ASGITransport(app=app, client=(ip, 1234))
+    return httpx.AsyncClient(transport=transport, base_url=base_url, headers={"Origin": base_url},
+                             cookies={"ob_session": "test"} if signed_in else {})
 
 
 async def ask(app, body):
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+    async with client(app) as c:
         r = await c.post("/api/ask", json=body)
         return r.status_code, parse_sse(r.text)

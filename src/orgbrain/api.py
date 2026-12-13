@@ -16,13 +16,15 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
 
-from fastapi import FastAPI, File, UploadFile
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
 from sqlalchemy.ext.asyncio import create_async_engine
 from sse_starlette.sse import EventSourceResponse
 
+from orgbrain.accounts import register_accounts
 from orgbrain.answer import collect_hits, collect_people, finalize
+from orgbrain.auth import Admin, SignedIn, SlackCaller, TurnCaller
 from orgbrain.config import Settings
 from orgbrain.connectors.folder import sync_folder
 from orgbrain.db import ConnectorSource, ConversationStore
@@ -32,19 +34,14 @@ from orgbrain.memory import MemoryStore
 from orgbrain.people import PeopleStore
 from orgbrain.runtime.events import Done, Message, ToolCall, ToolResult
 from orgbrain.runtime_settings import RuntimeConfig, RuntimeSettings, build_runtime
-from orgbrain.uploads import save_uploads, sources_overview
+from orgbrain.uploads import document_in_workspace, save_uploads, sources_overview, upload_id, upload_root
 
 
 class AskRequest(BaseModel):
     message: str
     conversation_id: str | None = None
-    user_id: str | None = None
     rerun: bool = False
     cache: bool = True
-
-
-class DecideRequest(BaseModel):
-    user_id: str
 
 
 class SettingsRequest(BaseModel):
@@ -57,7 +54,6 @@ class SettingsRequest(BaseModel):
 
 class ProposeRequest(BaseModel):
     text: str
-    user_id: str
     conversation_id: str | None = None
 
     @field_validator("text")
@@ -70,7 +66,7 @@ class ProposeRequest(BaseModel):
 
 def create_app(runtime, store: ConversationStore, memories=None, people=None, cache=None, embed=None,
                docs: DocReader | None = None, uploads: Path | None = None,
-               runtimes: RuntimeSettings | None = None) -> FastAPI:
+               runtimes: RuntimeSettings | None = None, *, redis) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app):
         if docs is not None:
@@ -78,10 +74,13 @@ def create_app(runtime, store: ConversationStore, memories=None, people=None, ca
         yield
 
     app = FastAPI(title="orgbrain", lifespan=lifespan)
+    app.state.sessions = store.sessions
+    app.state.redis = redis
+    people = people or PeopleStore(store.sessions)
+    memories = memories or MemoryStore(store.sessions)
+    register_accounts(app, people)
     busy = asyncio.Lock()
-
-    async def current():
-        return await runtimes.runtime() if runtimes is not None else runtime
+    syncing = asyncio.Lock()
 
     @app.get("/api/health")
     async def health():
@@ -91,69 +90,84 @@ def create_app(runtime, store: ConversationStore, memories=None, people=None, ca
         return {"status": "ok", "runtime": cfg.runtime, "model": cfg.model}
 
     @app.get("/api/settings")
-    async def get_settings():
-        cfg = await runtimes.get()
+    async def get_settings(caller: SignedIn):
+        cfg = await runtimes.get(caller.workspace_id)
         return {"runtime": asdict(cfg), "env_present": cfg.api_key_env in os.environ}
 
     @app.put("/api/settings")
-    async def put_settings(req: SettingsRequest):
+    async def put_settings(req: SettingsRequest, caller: Admin):
         try:
-            return asdict(await runtimes.set(RuntimeConfig(**req.model_dump())))
+            return asdict(await runtimes.set(RuntimeConfig(**req.model_dump()), caller.workspace_id))
         except ValueError as e:
             return JSONResponse({"error": str(e)}, status_code=422)
 
     @app.get("/api/documents/{doc_id:path}")
-    async def document(doc_id: str):
+    async def document(doc_id: str, caller: SignedIn):
+        if not await document_in_workspace(store.sessions, doc_id, caller.workspace_id):
+            return JSONResponse({"error": f"no document {doc_id}"}, status_code=404)
         d = await asyncio.to_thread(docs.get, doc_id)
         return d if d else JSONResponse({"error": f"no document {doc_id}"}, status_code=404)
 
     @app.get("/api/people")
-    async def find_people(q: str = "", k: int = 20):
-        return await people.find(q, min(k, 100))
+    async def find_people(caller: SignedIn, q: str = "", k: int = 20):
+        return await people.find(q, min(k, 100), workspace_id=caller.workspace_id)
 
     @app.get("/api/people/{pid}")
-    async def person(pid: str):
-        p = await people.get(pid)
+    async def person(pid: str, caller: SignedIn):
+        p = await people.get(pid, workspace_id=caller.workspace_id)
         return p if p else JSONResponse({"error": f"no person {pid}"}, status_code=404)
 
     @app.get("/api/sources")
-    async def sources():
-        return await sources_overview(store.sessions, docs)
+    async def sources(caller: SignedIn):
+        return await sources_overview(store.sessions, docs, caller.workspace_id)
 
     @app.post("/api/sources/uploads")
-    async def upload(files: list[UploadFile] = File(...)):
-        try:
-            saved = await asyncio.to_thread(save_uploads, uploads, [(f.filename or "", await f.read()) for f in files])
-        except ValueError as e:
-            return JSONResponse({"error": str(e)}, status_code=422)
-        async with store.sessions.begin() as s:
-            if await s.get(ConnectorSource, "uploads") is None:
-                s.add(ConnectorSource(id="uploads", kind="folder", config={"path": str(uploads.resolve())}))
-        return {"saved": saved, **asdict(await sync_folder(store.sessions, "uploads", uploads))}
+    async def upload(caller: SignedIn, files: list[UploadFile] = File(...)):
+        root = upload_root(uploads, caller.workspace_id)
+        source_id = upload_id(caller.workspace_id)
+        async with syncing:
+            async with store.sessions.begin() as s:
+                source = await s.get(ConnectorSource, source_id)
+                if source and source.workspace_id != caller.workspace_id:
+                    raise HTTPException(409, "upload source unavailable")
+                try:
+                    saved = await asyncio.to_thread(save_uploads, root, [(f.filename or "", await f.read()) for f in files])
+                except ValueError as e:
+                    return JSONResponse({"error": str(e)}, status_code=422)
+                if source is None:
+                    s.add(ConnectorSource(id=source_id, kind="folder", workspace_id=caller.workspace_id,
+                                          config={"path": str(root.resolve())}))
+            return {"saved": saved, **asdict(await sync_folder(store.sessions, source_id, root, caller.workspace_id))}
 
     @app.post("/api/sources/{source_id}/sync")
-    async def sync(source_id: str):
+    async def sync(source_id: str, caller: SignedIn):
+        if source_id == "uploads":
+            source_id = upload_id(caller.workspace_id)
         async with store.sessions() as s:
             src = await s.get(ConnectorSource, source_id)
-        if src is None or src.kind != "folder":
+        if src is None or src.workspace_id != caller.workspace_id or src.kind != "folder":
             return JSONResponse({"error": f"no folder source {source_id}"}, status_code=404)
         path = (src.config or {}).get("path")
         if not path or not Path(path).is_dir():
             return JSONResponse({"error": f"{path} no longer exists"}, status_code=409)
-        return asdict(await sync_folder(store.sessions, source_id, Path(path)))
+        async with syncing:
+            return asdict(await sync_folder(store.sessions, source_id, Path(path), caller.workspace_id))
 
     @app.get("/api/memories")
-    async def list_memories(status: str | None = None):
-        return await memories.list(status)
+    async def list_memories(caller: SignedIn, status: str | None = None):
+        return await memories.list(status, workspace_id=caller.workspace_id)
 
     @app.post("/api/memories")
-    async def propose(req: ProposeRequest):
-        return {"id": await memories.propose(req.text, req.user_id, req.conversation_id)}
+    async def propose(req: ProposeRequest, caller: SignedIn):
+        if req.conversation_id is not None and not await store.owned(req.conversation_id, caller.user_id, caller.workspace_id):
+            raise HTTPException(404, "no conversation")
+        return {"id": await memories.propose(req.text, caller.user_id, req.conversation_id, workspace_id=caller.workspace_id)}
 
     @app.post("/api/memories/{memory_id}/{action}")
-    async def decide(memory_id: int, action: str, req: DecideRequest):
+    async def decide(memory_id: int, action: str, caller: TurnCaller):
         try:
-            return await memories.decide(memory_id, action, req.user_id)
+            return await memories.decide(memory_id, action, caller.user_id, workspace_id=caller.workspace_id,
+                                         slack=isinstance(caller, SlackCaller))
         except PermissionError as e:
             return JSONResponse({"error": str(e)}, status_code=403)
         except LookupError as e:
@@ -162,42 +176,57 @@ def create_app(runtime, store: ConversationStore, memories=None, people=None, ca
             return JSONResponse({"error": str(e)}, status_code=409)
 
     @app.get("/api/conversations")
-    async def conversations(user_id: str):
-        return await store.list_for(user_id)
+    async def conversations(caller: SignedIn):
+        return await store.list_for(caller.user_id, caller.workspace_id)
 
     @app.get("/api/conversations/{cid}")
-    async def conversation(cid: str):
-        c = await store.get(cid)
+    async def conversation(cid: str, caller: SignedIn):
+        c = await store.get(cid, caller.user_id, caller.workspace_id)
         return c if c else JSONResponse({"error": f"no conversation {cid}"}, status_code=404)
 
     @app.post("/api/ask")
-    async def ask(req: AskRequest):
+    async def ask(req: AskRequest, caller: TurnCaller):
+        slack = isinstance(caller, SlackCaller)
+        existing = None
+        if req.conversation_id is not None:
+            existing = await store.owned(req.conversation_id, caller.user_id, caller.workspace_id, slack=slack)
+            if not existing and not slack:
+                raise HTTPException(404, "no conversation")
         if busy.locked():
             return JSONResponse({"error": "busy: one question at a time"}, status_code=409)
         cid = req.conversation_id or uuid.uuid4().hex
+        owner = existing.user_id if existing else caller.user_id
+        person_id = caller.user_id if slack else caller.acting_as
+        person = await people.get(person_id, workspace_id=caller.workspace_id) if person_id else None
+        who = ""
+        if person:
+            who = f"Teammate: {person['name']}, id {person_id}; "
+        elif not slack:
+            who = f"Teammate: {caller.name}, id {caller.user_id}; "
+        scope = json.dumps([caller.workspace_id, caller.user_id, person_id])
 
         async def stream():
             async with busy:
                 start, results, text = time.perf_counter(), [], ""
                 try:
-                    rt = await current()
+                    rt = await runtimes.runtime(caller.workspace_id) if runtimes is not None else runtime
                     use_cache = cache is not None and embed is not None and req.conversation_id is None and req.cache
                     qvec = await asyncio.to_thread(embed, req.message) if use_cache else None
-                    if qvec is not None and not req.rerun and (hit := await cache.get(qvec)):
+                    if qvec is not None and not req.rerun and (hit := await cache.get(qvec, scope=scope)):
                         answer = {k: hit[k] for k in ("text", "citations")}
                         await store.save_turn(cid, rt.name, None, req.message, answer["text"], answer["citations"],
-                                              user_id=req.user_id)
+                                              user_id=owner, workspace_id=caller.workspace_id)
                         yield {"event": "answer", "data": json.dumps({**answer, "conversation_id": cid, "from_cache": True})}
                         yield {"event": "done", "data": json.dumps({"seconds": round(time.perf_counter() - start, 2), "from_cache": True})}
                         return
-                    prior = await store.runtime_session(cid, rt.name)
+                    prior = existing.runtime_session_id if existing and existing.runtime == rt.name else None
                     message = req.message
-                    if prior is None and req.conversation_id and (msgs := await store.messages(cid)):
+                    if prior is None and existing and (msgs := await store.messages(cid)):
                         earlier = "\n".join(f"{m['role']}: {m['text']}" for m in msgs)
                         message = f"Earlier in this conversation:\n{earlier}\n\n{message}"
-                    person = await people.get(req.user_id) if req.user_id and people is not None else None
-                    who = f"Teammate: {person['name']}, id {req.user_id}; " if person else ""
                     message = f"({who}conversation {cid})\n\n{message}"
+                    # The MCP tool can propose a memory before the first turn has been saved.
+                    await redis.set(f"conversation:{cid}", json.dumps([caller.workspace_id, caller.user_id]), ex=3600)
                     async for ev in rt.run(message, prior):
                         if isinstance(ev, ToolCall):
                             yield {"event": "step", "data": json.dumps({"kind": "tool_call", "tool": ev.tool, "arguments": ev.arguments})}
@@ -215,13 +244,15 @@ def create_app(runtime, store: ConversationStore, memories=None, people=None, ca
                         elif isinstance(ev, Done):
                             answer = asdict(finalize(text, collect_hits(results), collect_people(results)))
                             await store.save_turn(cid, rt.name, ev.session_id, req.message, answer["text"],
-                                                  answer["citations"], user_id=req.user_id)
+                                                  answer["citations"], user_id=owner, workspace_id=caller.workspace_id)
                             if qvec is not None:
-                                await cache.put(req.message, qvec, answer)
+                                await cache.put(req.message, qvec, answer, scope=scope)
                             yield {"event": "answer", "data": json.dumps({**answer, "conversation_id": cid})}
                             yield {"event": "done", "data": json.dumps({"seconds": round(time.perf_counter() - start, 2), "usage": ev.usage})}
                 except Exception as e:
                     yield {"event": "error", "data": json.dumps({"message": str(e)})}
+                finally:
+                    await redis.delete(f"conversation:{cid}")
 
         # no-transform: proxies that compress (Next's rewrite does) must not gzip the stream, gzip buffers it.
         return EventSourceResponse(stream(), headers={"Cache-Control": "no-store, no-transform"})
@@ -254,8 +285,8 @@ def main() -> None:
     settings = Settings.from_env()
     store = ConversationStore(create_async_engine(settings.database_url))
     runtimes = RuntimeSettings(store.sessions, defaults, lambda cfg: build_runtime(cfg, a.mcp_url, rules))
-    uvicorn.run(create_app(None, store, memories=MemoryStore(store.sessions), people=PeopleStore(store.sessions),
-                           cache=SemanticCache(Redis.from_url(settings.redis_url)),
+    redis = Redis.from_url(settings.redis_url)
+    uvicorn.run(create_app(None, store, redis=redis, cache=SemanticCache(redis),
                            embed=ModelsClient(settings.models_url).embed_query,
                            docs=DocReader(settings.docstore_path, settings.live_path),
                            uploads=settings.uploads_path, runtimes=runtimes), host=a.host, port=a.port)

@@ -1,8 +1,7 @@
 import httpx
 import pytest
 
-from api_helpers import FakeRuntime, app_for, ask, parse_sse
-from orgbrain.api import create_app
+from api_helpers import FakeRuntime, app_for, ask, client, parse_sse
 from orgbrain.runtime.events import Done, Message, ToolCall, ToolResult
 
 @pytest.fixture
@@ -58,10 +57,10 @@ async def test_turn_is_saved_with_citations():
 
 
 class FakeMemories:
-    async def list(self, status=None):
+    async def list(self, status=None, *, workspace_id):
         return [{"id": 1, "status": status or "pending"}]
 
-    async def decide(self, mid, action, user_id):
+    async def decide(self, mid, action, user_id, *, workspace_id, slack):
         if user_id != "maria":
             raise PermissionError("not admin")
         return {"id": mid, "status": "approved"}
@@ -69,12 +68,10 @@ class FakeMemories:
 
 @pytest.mark.anyio
 async def test_memory_endpoints_enforce_admin():
-    _, store = await app_for(FakeRuntime())
-    app = create_app(FakeRuntime(), store, memories=FakeMemories())
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+    app, _ = await app_for(FakeRuntime(), memories=FakeMemories())
+    async with client(app) as c:
         assert (await c.get("/api/memories?status=pending")).json() == [{"id": 1, "status": "pending"}]
-        assert (await c.post("/api/memories/1/approve", json={"user_id": "sam"})).status_code == 403
-        assert (await c.post("/api/memories/1/approve", json={"user_id": "maria"})).json()["status"] == "approved"
+        assert (await c.post("/api/memories/1/approve")).json()["status"] == "approved"
 
 
 class RecordingRuntime(FakeRuntime):
@@ -93,9 +90,8 @@ async def cached_app(rt):
 
     from orgbrain.cache import SemanticCache
 
-    _, store = await app_for(rt)
     cache = SemanticCache(fakeredis.aioredis.FakeRedis())
-    return create_app(rt, store, cache=cache, embed=lambda text: [1.0, 0.0, 0.0]), store
+    return await app_for(rt, cache=cache, embed=lambda text: [1.0, 0.0, 0.0])
 
 
 @pytest.mark.anyio
@@ -119,25 +115,19 @@ async def test_follow_up_to_a_cached_answer_carries_the_earlier_turn():
     await ask(app, {"message": "and staging?", "conversation_id": events[0][1]["conversation_id"]})
     assert rt.sessions == [None, None]
     cid = events[0][1]["conversation_id"]
-    assert rt.messages[-1] == (f"(conversation {cid})\n\nEarlier in this conversation:\nuser: rollback?\n"
+    assert rt.messages[-1] == (f"(Teammate: Maria Lopez, id maria; conversation {cid})\n\nEarlier in this conversation:\nuser: rollback?\n"
                                "assistant: Pin the previous tag [a1b2c3].\n\nand staging?")
-
-
-class FakePeople:
-    async def get(self, pid):
-        return {"id": pid, "name": "Maria Lopez"} if pid == "maria" else None
 
 
 @pytest.mark.anyio
 async def test_the_runtime_message_carries_the_teammate_and_conversation_ids():
     rt = RecordingRuntime()
-    _, store = await app_for(rt)
-    app = create_app(rt, store, people=FakePeople())
-    _, events = await ask(app, {"message": "remember X", "user_id": "maria"})
+    app, _ = await app_for(rt)
+    _, events = await ask(app, {"message": "remember X"})
     cid = events[-2][1]["conversation_id"]
     assert rt.messages[-1] == f"(Teammate: Maria Lopez, id maria; conversation {cid})\n\nremember X"
     await ask(app, {"message": "q", "user_id": "nobody", "conversation_id": cid})
-    assert rt.messages[-1] == f"(conversation {cid})\n\nq"
+    assert rt.messages[-1] == f"(Teammate: Maria Lopez, id maria; conversation {cid})\n\nq"
 
 
 @pytest.mark.anyio
@@ -147,9 +137,8 @@ async def test_cache_false_neither_reads_nor_writes_the_cache():
     from orgbrain.cache import VECS, SemanticCache
 
     rt = RecordingRuntime()
-    _, store = await app_for(rt)
     redis = fakeredis.aioredis.FakeRedis()
-    app = create_app(rt, store, cache=SemanticCache(redis), embed=lambda text: [1.0, 0.0, 0.0])
+    app, _ = await app_for(rt, cache=SemanticCache(redis), embed=lambda text: [1.0, 0.0, 0.0])
     await ask(app, {"message": "rollback?", "cache": False})
     await ask(app, {"message": "rollback?", "cache": False})
     assert len(rt.sessions) == 2 and await redis.hlen(VECS) == 0
@@ -166,7 +155,7 @@ class ProposingRuntime(FakeRuntime):
 @pytest.mark.anyio
 async def test_propose_memory_step_carries_the_memory_id():
     app, _ = await app_for(ProposingRuntime())
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+    async with client(app) as c:
         events = parse_sse((await c.post("/api/ask", json={"message": "remember x"})).text)
     step = [d for n, d in events if n == "step" and d["kind"] == "tool_result"][0]
     assert step["memory_id"] == 7

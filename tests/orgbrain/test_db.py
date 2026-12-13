@@ -78,9 +78,9 @@ async def test_conversations_are_listed_per_person_newest_first(store):
 @pytest.mark.anyio
 async def test_get_returns_messages_and_owner(store):
     await store.save_turn("c1", "fake", None, "q", "a", [{"ref": "a1b2c3"}], user_id="maria")
-    c = await store.get("c1")
+    c = await store.get("c1", "maria", "redwood")
     assert c["user_id"] == "maria" and [m["role"] for m in c["messages"]] == ["user", "assistant"]
-    assert await store.get("nope") is None
+    assert await store.get("nope", "maria", "redwood") is None
 
 
 @pytest.mark.anyio

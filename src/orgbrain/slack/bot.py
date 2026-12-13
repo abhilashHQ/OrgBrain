@@ -86,7 +86,7 @@ def build_app(settings, api, sessions=None, on_channel_message=None):
     users = settings.slack_user_map()
 
     async def fresh(event) -> bool:
-        return sessions is None or await first_time(sessions, event_key(event, event["channel"]))
+        return sessions is None or await first_time(sessions, event_key(event, event["channel"]), settings.slack_workspace)
 
     @app.event("app_mention")
     async def on_mention(event, client):
@@ -169,9 +169,10 @@ async def run(settings) -> None:
     from orgbrain.slack.proactive import Budget, consider, parse_triage
 
     sessions, names, index_lock = sessions_for(settings), Names(), asyncio.Lock()
-    await ensure_source(sessions)
-    api, users = OrgbrainApi(settings.api_url), settings.slack_user_map()
-    budget = Budget(Redis.from_url(settings.redis_url), int(settings.proactive_per_hour))
+    await ensure_source(sessions, settings.slack_workspace)
+    redis = Redis.from_url(settings.redis_url)
+    api, users = OrgbrainApi(settings.api_url, redis, settings.slack_workspace), settings.slack_user_map()
+    budget = Budget(redis, int(settings.proactive_per_hour))
     triage_rt = CodexRuntime(CodexConfig(model=settings.triage_model, effort="low", mcp_url=None,
                                          workdir=ROOT / "data/codex_work"), instructions="")
     recent: dict[str, deque] = {}
@@ -190,7 +191,8 @@ async def run(settings) -> None:
         speaker = await names.user(client, event["user"])
         channel_name = await names.channel(client, event["channel"])
         async with index_lock:
-            await index_message(sessions, event["channel"], channel_name, thread_ts, speaker, event["text"])
+            await index_message(sessions, event["channel"], channel_name, thread_ts, speaker, event["text"],
+                                settings.slack_workspace)
         log.info("indexed %s in #%s", thread_ts, channel_name)
         lines = recent.setdefault(event["channel"], deque(maxlen=20))
         before = list(lines)
@@ -214,7 +216,8 @@ async def run(settings) -> None:
     await handler.connect_async()
     log.info("connected over Socket Mode")
     async with index_lock:
-        log.info("backfill indexed %d human messages", await backfill(app.client, sessions, names))
+        log.info("backfill indexed %d human messages", await backfill(app.client, sessions, names,
+                                                                      workspace_id=settings.slack_workspace))
     await asyncio.Event().wait()
 
 
@@ -236,7 +239,8 @@ def main() -> None:
     if a.cmd == "run":
         asyncio.run(run(settings))
     elif a.cmd == "backfill":
-        print(asyncio.run(backfill(web_client(), sessions_for(settings))), "human messages indexed")
+        print(asyncio.run(backfill(web_client(), sessions_for(settings), workspace_id=settings.slack_workspace)),
+              "human messages indexed")
     elif a.cmd == "seed":
         from entsearch.data import ROOT
         from orgbrain.slack.seed import seed

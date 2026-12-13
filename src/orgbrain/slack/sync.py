@@ -4,12 +4,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from orgbrain.db import ConnectorSource, Outbox, SlackEvent, SourceFile, enqueue
+from orgbrain.slack import scoped_id
 
 
-async def first_time(sessions, event_id: str) -> bool:
+async def first_time(sessions, event_id: str, workspace_id: str = "redwood") -> bool:
     try:
         async with sessions.begin() as s:
-            s.add(SlackEvent(event_id=event_id))
+            s.add(SlackEvent(event_id=scoped_id(workspace_id, event_id)))
         return True
     except IntegrityError:
         return False
@@ -19,24 +20,31 @@ def event_key(message: dict, channel_id: str) -> str:
     return message.get("client_msg_id") or message["ts"] + channel_id
 
 
-def thread_doc_id(channel_id: str, thread_ts: str) -> str:
-    return f"slack-live:{channel_id}:{thread_ts}"
+def thread_doc_id(channel_id: str, thread_ts: str, workspace_id: str = "redwood") -> str:
+    return f"slack-live:{scoped_id(workspace_id, channel_id)}:{thread_ts}"
 
 
-async def ensure_source(sessions) -> None:
+async def ensure_source(sessions, workspace_id: str = "redwood") -> None:
+    source_id = scoped_id(workspace_id, "slack")
     async with sessions.begin() as s:
-        if await s.get(ConnectorSource, "slack") is None:
-            s.add(ConnectorSource(id="slack", kind="slack", config={}))
+        source = await s.get(ConnectorSource, source_id)
+        if source is None:
+            s.add(ConnectorSource(id=source_id, kind="slack", config={}, workspace_id=workspace_id))
+        elif source.workspace_id != workspace_id:
+            raise ValueError("the Slack source belongs to another workspace")
 
 
-async def index_message(sessions, channel_id: str, channel_name: str, thread_ts: str, speaker: str, text: str) -> None:
-    doc_id = thread_doc_id(channel_id, thread_ts)
+async def index_message(sessions, channel_id: str, channel_name: str, thread_ts: str, speaker: str, text: str,
+                        workspace_id: str = "redwood") -> None:
+    source_id = scoped_id(workspace_id, "slack")
+    doc_id = thread_doc_id(channel_id, thread_ts, workspace_id)
     async with sessions.begin() as s:
         prev = (await s.execute(select(Outbox).where(Outbox.doc_id == doc_id).order_by(Outbox.id.desc()).limit(1))).scalar()
         lines = prev.payload["content"].split("\n") if prev else []
         lines.append(f"{speaker}: {text}")
-        await s.merge(SourceFile(source_id="slack", rel_path=doc_id, doc_id=doc_id, sha256=""))
-        enqueue(s, "upsert", doc_id, {"source": "slack", "title": channel_name, "content": "\n".join(lines)})
+        await s.merge(SourceFile(source_id=source_id, rel_path=doc_id, doc_id=doc_id, sha256=""))
+        enqueue(s, "upsert", doc_id, {"source": "slack", "title": channel_name, "content": "\n".join(lines)},
+                workspace_id=workspace_id)
 
 
 class Names:
@@ -72,10 +80,10 @@ async def _pages(call, key: str, pause: float, **kw):
         await asyncio.sleep(pause)
 
 
-async def backfill(client, sessions, names: Names | None = None, pause: float = 1.2) -> int:
+async def backfill(client, sessions, names: Names | None = None, pause: float = 1.2, workspace_id: str = "redwood") -> int:
     """Index human messages in every public channel the bot is a member of. Messages already seen live are skipped."""
     names = names or Names()
-    await ensure_source(sessions)
+    await ensure_source(sessions, workspace_id)
     mention = f"<@{(await client.auth_test())['user_id']}>"
     count = 0
     async for ch in _pages(client.conversations_list, "channels", pause, types="public_channel", exclude_archived=True):
@@ -92,9 +100,11 @@ async def backfill(client, sessions, names: Names | None = None, pause: float = 
                         messages.append(r)
         await asyncio.sleep(pause)
         for m in sorted(messages, key=lambda m: float(m["ts"])):
-            if not is_human(m) or mention in m.get("text", "") or not await first_time(sessions, event_key(m, ch["id"])):
+            if not is_human(m) or mention in m.get("text", ""):
+                continue
+            if not await first_time(sessions, event_key(m, ch["id"]), workspace_id):
                 continue
             await index_message(sessions, ch["id"], ch["name"], m.get("thread_ts") or m["ts"],
-                                await names.user(client, m["user"]), m["text"])
+                                await names.user(client, m["user"]), m["text"], workspace_id)
             count += 1
     return count

@@ -63,6 +63,28 @@ const Person = z.object({
 })
 export type Person = z.infer<typeof Person>
 
+const Role = z.enum(["admin", "member"])
+export type Role = z.infer<typeof Role>
+const User = z.object({ id: z.string(), name: z.string(), email: z.string() })
+const Workspace = z.object({ id: z.string(), name: z.string(), kind: z.enum(["team", "demo"]) })
+const Me = z.object({
+  user: User,
+  workspace: Workspace,
+  role: Role,
+  acting_as: Person.nullable(),
+  workspaces: z.array(Workspace.extend({ role: Role })),
+})
+export type Me = z.infer<typeof Me>
+const Member = User.extend({ role: Role })
+export type Member = z.infer<typeof Member>
+const Invite = z.object({ token_hash: z.string(), email: z.string(), role: Role, expires_at: z.string() })
+export type Invite = z.infer<typeof Invite>
+const Preview = z.object({ workspace: z.string(), email: z.string(), expired: z.boolean() })
+export type Preview = z.infer<typeof Preview>
+const Token = z.object({ id: z.string(), name: z.string(), created_at: z.string(), last_used_at: z.string().nullable() })
+export type Token = z.infer<typeof Token>
+const Ok = z.object({ ok: z.literal(true) })
+
 const Memory = z.object({
   id: z.number(),
   text: z.string(),
@@ -141,7 +163,6 @@ export class OrgbrainError extends Error {
 export type AskBody = {
   message: string
   conversation_id?: string | null
-  user_id?: string | null
   rerun?: boolean
   cache?: boolean
 }
@@ -151,6 +172,7 @@ async function errorMessage(res: Response): Promise<string> {
   try {
     const body = await res.json()
     if (typeof body?.error === "string") return body.error
+    if (typeof body?.detail === "string") return body.detail
     if (Array.isArray(body?.detail) && typeof body.detail[0]?.msg === "string") return body.detail[0].msg
   } catch {}
   return res.statusText || `http ${res.status}`
@@ -215,22 +237,41 @@ export function createOrgbrain(opts: { base?: string; fetch?: typeof fetch } = {
       }
       return signal?.aborted ? "aborted" : "dropped"
     },
-    conversations: (userId: string) =>
-      call(z.array(ConversationRow), `/api/conversations${query({ user_id: userId })}`),
+    authState: () => call(z.object({ needs_setup: z.boolean() }), "/api/auth/state"),
+    setup: (data: { workspace_name: string; name: string; email: string; password: string }) =>
+      call(Ok, "/api/auth/setup", send("POST", data)),
+    login: (email: string, password: string) => call(Ok, "/api/auth/login", send("POST", { email, password })),
+    logout: () => call(Ok, "/api/auth/logout", { method: "POST" }),
+    preview: (token: string) => call(Preview, `/api/invites/${encodeURIComponent(token)}`),
+    accept: (token: string, name: string, password: string) =>
+      call(Ok, `/api/invites/${encodeURIComponent(token)}/accept`, send("POST", { name, password })),
+    me: () => call(Me, "/api/me", { cache: "no-store" }),
+    switchWorkspace: (workspace_id: string) => call(Ok, "/api/me/workspace", send("POST", { workspace_id })),
+    actAs: (person_id: string | null) => call(Ok, "/api/me/acting-as", send("POST", { person_id })),
+    members: () => call(z.array(Member), "/api/members"),
+    setRole: (id: string, role: Role) => call(Ok, `/api/members/${encodeURIComponent(id)}`, send("PATCH", { role })),
+    removeMember: (id: string) => call(Ok, `/api/members/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    invites: () => call(z.array(Invite), "/api/invites"),
+    invite: (email: string, role: Role) => call(z.object({ url: z.string() }), "/api/invites", send("POST", { email, role })),
+    revokeInvite: (hash: string) => call(Ok, `/api/invites/${encodeURIComponent(hash)}`, { method: "DELETE" }),
+    tokens: () => call(z.array(Token), "/api/tokens"),
+    createToken: (name: string) => call(z.object({ token: z.string() }), "/api/tokens", send("POST", { name })),
+    revokeToken: (id: string) => call(Ok, `/api/tokens/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    conversations: () => call(z.array(ConversationRow), "/api/conversations"),
     conversation: (id: string) => call(Conversation, `/api/conversations/${encodeURIComponent(id)}`),
     document: (docId: string) =>
       call(Doc, `/api/documents/${docId.split("/").map(encodeURIComponent).join("/")}`),
     people: (q: string, k = 20) => call(z.array(Person), `/api/people${query({ q, k })}`),
     person: (id: string) => call(Person, `/api/people/${encodeURIComponent(id)}`),
     memories: (status?: string) => call(z.array(Memory), `/api/memories${query({ status })}`),
-    propose: (text: string, userId: string, conversationId?: string | null) =>
+    propose: (text: string, conversationId?: string | null) =>
       call(
         z.object({ id: z.number() }),
         "/api/memories",
-        send("POST", { text, user_id: userId, conversation_id: conversationId ?? null }),
+        send("POST", { text, conversation_id: conversationId ?? null }),
       ),
-    decide: (id: number, action: "approve" | "reject" | "forget", userId: string) =>
-      call(Memory, `/api/memories/${id}/${action}`, send("POST", { user_id: userId })),
+    decide: (id: number, action: "approve" | "reject" | "forget") =>
+      call(Memory, `/api/memories/${id}/${action}`, { method: "POST" }),
     sources: () => call(SourcesOverview, "/api/sources"),
     upload(files: File[]) {
       const form = new FormData()

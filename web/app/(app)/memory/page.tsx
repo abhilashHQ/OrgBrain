@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react"
 import { Brain } from "@/components/cast/cast"
 import { MemoryCard, type Decide } from "@/components/ob/memory-card"
 import { memoriesChanged } from "@/components/ob/turn"
-import { useIdentity } from "@/lib/identity"
+import { useMe } from "@/lib/identity"
 import { orgbrain, OrgbrainError, type Memory } from "@/lib/orgbrain"
 import { cn } from "@/lib/utils"
 
@@ -26,7 +26,7 @@ const EMPTY: Record<TabId, string> = {
 }
 
 export default function MemoryPage() {
-  const { person } = useIdentity()
+  const { user, role } = useMe()
   const [memories, setMemories] = useState<Memory[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [tab, setTab] = useState<TabId>("waiting")
@@ -34,7 +34,7 @@ export default function MemoryPage() {
   const [draft, setDraft] = useState("")
   const [proposing, setProposing] = useState(false)
   const [proposeError, setProposeError] = useState<string | null>(null)
-  const admin = Boolean(person?.is_admin)
+  const admin = role === "admin"
 
   const load = useCallback(
     () =>
@@ -49,12 +49,11 @@ export default function MemoryPage() {
   }, [load])
 
   const decide: Decide = async (m, action) => {
-    if (!person) return
     const moved: Memory = {
       ...m,
       status: NEXT[action],
-      decided_by: person.id,
-      decided_by_name: person.name,
+      decided_by: user.id,
+      decided_by_name: user.name,
       decided_at: new Date().toISOString(),
     }
     setErrors((es) => {
@@ -64,7 +63,7 @@ export default function MemoryPage() {
     })
     setMemories((ms) => ms && ms.map((x) => (x.id === m.id ? moved : x)))
     try {
-      const saved = await orgbrain.decide(m.id, action, person.id)
+      const saved = await orgbrain.decide(m.id, action)
       setMemories((ms) => ms && ms.map((x) => (x.id === m.id ? saved : x)))
       memoriesChanged()
     } catch (e) {
@@ -75,11 +74,11 @@ export default function MemoryPage() {
   }
 
   const propose = async () => {
-    if (!person || !draft.trim()) return
+    if (!draft.trim()) return
     setProposing(true)
     setProposeError(null)
     try {
-      await orgbrain.propose(draft, person.id)
+      await orgbrain.propose(draft)
       setDraft("")
       setTab("waiting")
       await load()
@@ -112,7 +111,6 @@ export default function MemoryPage() {
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           rows={2}
-          disabled={!person}
           placeholder="something the team should keep knowing, like a decision or a renamed system"
           className="mt-2 w-full resize-none rounded-[14px] bg-ob-bg px-4 py-3 text-[15px] outline-none placeholder:text-ob-muted focus-visible:outline-2 focus-visible:outline-ob-ink"
         />
@@ -121,7 +119,7 @@ export default function MemoryPage() {
           <button
             type="button"
             onClick={propose}
-            disabled={!person || !draft.trim() || proposing}
+            disabled={!draft.trim() || proposing}
             className="ob-pill bg-ob-ink px-5 text-[14px] leading-9 font-medium text-white hover:bg-black/80 disabled:opacity-40"
           >
             propose

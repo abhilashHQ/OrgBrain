@@ -38,19 +38,19 @@ class DocReader:
             out |= {r[0] for r in self.live.execute(q, batch)}
         return out
 
-    def counts(self) -> dict[str, int]:
+    def counts(self, live_ids: set[str] | None = None, include_redwood: bool = True) -> dict[str, int]:
         if self._redwood_counts is None and self.redwood is not None:
             self._redwood_counts = dict(self.redwood.execute(
                 "SELECT source_type, count(*) FROM docs GROUP BY source_type").fetchall())
-        out = dict(self._redwood_counts or {})
+        out = dict(self._redwood_counts or {}) if include_redwood else {}
         rows = self.live.execute("SELECT doc_id, source_type FROM docs").fetchall()
         for i in range(0, len(rows), 500):
             batch = rows[i:i + 500]
             in_redwood = set()
-            if self.redwood is not None:
+            if include_redwood and self.redwood is not None:
                 q = f"SELECT doc_id FROM docs WHERE doc_id IN ({','.join('?' * len(batch))})"
                 in_redwood = {r[0] for r in self.redwood.execute(q, [d for d, _ in batch])}
             for doc_id, src in batch:
-                if doc_id not in in_redwood:
+                if doc_id not in in_redwood and (live_ids is None or doc_id in live_ids):
                     out[src] = out.get(src, 0) + 1
         return out
