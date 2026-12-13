@@ -1,10 +1,15 @@
 "use client"
 
-import { useState } from "react"
+import { Popover } from "@base-ui/react/popover"
+import { Ellipsis } from "lucide-react"
+import { useEffect, useState } from "react"
 
 import { AppTile } from "@/components/ob/app-icon"
+import { ConnectDialog } from "@/components/ob/connect-dialog"
+import { connectScopes } from "@/lib/connect"
 import { relativeTime } from "@/lib/format"
-import { orgbrain, type SourcesOverview, type SyncReport } from "@/lib/orgbrain"
+import { useMe } from "@/lib/identity"
+import { orgbrain, type Connection, type ConnectorKind, type SourcesOverview, type SyncReport } from "@/lib/orgbrain"
 import { cn } from "@/lib/utils"
 
 export const NUMBER = new Intl.NumberFormat("en-US")
@@ -68,6 +73,133 @@ export function AppCard({ app, count }: { app: App; count: number }) {
         </span>
       )}
     </li>
+  )
+}
+
+type TeamAppProps = {
+  kind: ConnectorKind
+  accounts: Connection[]
+  reload: () => void
+}
+
+export function TeamAppCard({ kind, accounts, reload }: TeamAppProps) {
+  const { role } = useMe()
+  const [target, setTarget] = useState<Connection | "new" | null>(null)
+  const app = APPS.find((a) => a.id === kind.kind) ?? APPS.find((a) => a.sources.includes(kind.kind))
+  const name = app?.id === kind.kind ? app.name : kind.kind.replaceAll("_", " ")
+  const sources = app?.id === kind.kind ? app.sources : [kind.kind]
+  const allowed = connectScopes(kind, role).length > 0
+
+  return (
+    <li className="ob-card min-w-0 p-4" data-app-card={kind.kind} data-source={sources[0]}>
+      <div className="flex items-start gap-3.5">
+        <AppTile sources={sources} size={42} />
+        <div className="min-w-0 flex-1">
+          <p className="text-[14.5px] font-medium">{name}</p>
+          {app ? <p className="mt-0.5 text-[12.5px] leading-snug text-ob-ink-2">{app.syncs}</p> : null}
+          {!kind.configured ? (
+            <p className="ob-mono mt-2 break-words text-ob-muted">not configured · {kind.reason}</p>
+          ) : !accounts.length ? (
+            <p className="ob-mono mt-1 text-ob-muted">not connected{allowed ? "" : " · admin required"}</p>
+          ) : null}
+        </div>
+        {kind.configured && allowed ? (
+          <button className="ob-pill shrink-0 border border-ob-line px-3 text-[12.5px] leading-7 hover:bg-ob-side"
+            onClick={() => setTarget("new")}>connect</button>
+        ) : null}
+      </div>
+      {accounts.map((account) => (
+        <AccountRow key={account.id} account={account} configured={kind.configured} reload={reload} reconnect={() => setTarget(account)} />
+      ))}
+      {target ? (
+        <ConnectDialog kind={kind} name={name} existing={target === "new" ? null : target} close={() => setTarget(null)}
+          connected={() => { setTarget(null); reload() }} />
+      ) : null}
+    </li>
+  )
+}
+
+function AccountRow({ account, configured, reload, reconnect }: {
+  account: Connection
+  configured: boolean
+  reload: () => void
+  reconnect: () => void
+}) {
+  const { role } = useMe()
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState("")
+  const canManage = account.scope === "personal" || role === "admin"
+  const latest = Object.values(account.lanes).map((lane) => lane.last_ok_at)
+    .filter((date): date is string => !!date).sort((a, b) => Date.parse(b) - Date.parse(a))[0]
+  const paused = account.status === "paused"
+  const needsAuth = account.status === "needs_auth"
+  const item = "block w-full rounded-[9px] px-3 py-2 text-left text-[13px] hover:bg-ob-panel disabled:opacity-50"
+
+  useEffect(() => {
+    if (message !== "sync requested") return
+    const timer = setTimeout(() => setMessage(""), 4000)
+    return () => clearTimeout(timer)
+  }, [message])
+
+  async function run(action: "sync" | "pause" | "resume" | "disconnect") {
+    setBusy(true)
+    setMessage("")
+    try {
+      if (action === "disconnect") await orgbrain.disconnect(account.id)
+      else await orgbrain.connectionAction(account.id, action)
+      if (action === "sync") setMessage("sync requested")
+      reload()
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : "couldn’t update connection.")
+    } finally {
+      setConfirm(false)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-3 border-t border-ob-line pt-3" data-connection={account.id}>
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[13px] font-medium">{account.account_label} · {account.scope === "personal" ? "just me" : "workspace"}</p>
+          <p className="ob-mono mt-1 flex items-center gap-2 text-ob-muted">
+            <Dot tone={paused ? "off" : account.status === "active" ? "ok" : "err"} />
+            {needsAuth ? "needs reconnect" : account.status} · {NUMBER.format(account.docs_count)} docs
+            {" · "}{latest ? `synced ${relativeTime(latest)}` : "never synced"}
+          </p>
+        </div>
+        {canManage ? (
+          <Popover.Root>
+            <Popover.Trigger aria-label={`manage ${account.account_label}`} disabled={busy}
+              className="ob-pill grid size-8 shrink-0 place-items-center hover:bg-ob-panel">
+              <Ellipsis className="size-4" />
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Positioner align="end" sideOffset={6} className="z-50">
+                <Popover.Popup className="ob ob-card w-40 p-1.5 shadow-[var(--ob-shadow)]">
+                  <Popover.Close className={item} disabled={account.status !== "active"} onClick={() => run("sync")}>sync now</Popover.Close>
+                  <Popover.Close className={item} disabled={needsAuth} onClick={() => run(paused ? "resume" : "pause")}>
+                    {paused ? "resume" : "pause"}
+                  </Popover.Close>
+                  <Popover.Close className={item} disabled={!configured} onClick={reconnect}>reconnect</Popover.Close>
+                  <Popover.Close className={cn(item, "text-ob-error-ink")} onClick={() => setConfirm(true)}>disconnect</Popover.Close>
+                </Popover.Popup>
+              </Popover.Positioner>
+            </Popover.Portal>
+          </Popover.Root>
+        ) : null}
+      </div>
+      {account.last_error ? <p className="mt-1 text-[12px] text-ob-error-ink">{account.last_error}</p> : null}
+      {confirm ? (
+        <div className="mt-2 flex flex-wrap gap-3 text-[13px]">
+          <p>disconnect and remove synced documents?</p>
+          <button className="text-ob-error-ink underline" disabled={busy} onClick={() => run("disconnect")}>disconnect</button>
+          <button disabled={busy} onClick={() => setConfirm(false)}>cancel</button>
+        </div>
+      ) : null}
+      {message ? <p role="status" className="ob-meta mt-1">{message}</p> : null}
+    </div>
   )
 }
 

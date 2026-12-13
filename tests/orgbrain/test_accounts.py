@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from fastapi.routing import iter_route_contexts
 from sqlalchemy import select
 
 from api_helpers import FakeRuntime, app_for, client, parse_sse
@@ -129,10 +130,10 @@ async def test_all_private_routes_require_credentials():
     app, _ = await app_for(FakeRuntime(), setup=False)
     public = {("GET", "/api/health"), ("GET", "/api/auth/state"), ("POST", "/api/auth/setup"),
               ("POST", "/api/auth/login"), ("POST", "/api/auth/logout"), ("GET", "/api/invites/{token}"),
-              ("POST", "/api/invites/{token}/accept")}
+              ("POST", "/api/invites/{token}/accept"), ("GET", "/api/oauth/callback/{kind}")}
     checked = set()
     async with client(app, signed_in=False) as c:
-        for route in app.routes:
+        for route in iter_route_contexts(app.routes):
             if not route.path.startswith("/api/"):
                 continue
             for method in route.methods:

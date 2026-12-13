@@ -84,6 +84,8 @@ services:
       <<: *env
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ORGBRAIN_PUBLIC_URL: ${ORGBRAIN_PUBLIC_URL:-}
+      ORGBRAIN_SYNCD_URL: ${ORGBRAIN_SYNCD_URL:-http://syncd:8770}
+      SYNCD_INTERNAL_TOKEN: ${SYNCD_INTERNAL_TOKEN:-}
     volumes: [data:/app/data, codex:/root/.codex]
     ports: ["127.0.0.1:${ORGBRAIN_API_PORT:-8000}:8000"]
     depends_on:
@@ -108,6 +110,7 @@ services:
     environment:
       <<: *env
       GOMEMLIMIT: 48MiB
+      ORGBRAIN_PUBLIC_URL: ${ORGBRAIN_PUBLIC_URL:-http://localhost:${ORGBRAIN_WEB_PORT:-3000}}
       ORGBRAIN_SECRET_KEY: ${ORGBRAIN_SECRET_KEY:-}
       SYNCD_INTERNAL_TOKEN: ${SYNCD_INTERNAL_TOKEN:-}
       SYNCD_WORKERS: ${SYNCD_WORKERS:-4}

@@ -88,14 +88,19 @@ func Run(ctx context.Context) error {
 		}()
 	}
 
-	e := engine{db: db, redis: client, cipher: secret, connectors: make(map[string]Connector), maxLag: int64(maxLag)}
-	if os.Getenv("SYNCD_ENABLE_FAKE") == "1" {
-		fake := fakeConnector{limiter: limiter{redis: client, kind: "fake"}}
-		e.connectors[fake.Kind()] = fake
-	}
-	server := http.Server{Addr: ":8770", Handler: e.handler(token), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	publicURL := strings.TrimRight(os.Getenv("ORGBRAIN_PUBLIC_URL"), "/")
+	if publicURL == "" {
+		publicURL = "http://localhost:3000"
+	}
+	e := engine{db: db, redis: client, cipher: secret, connectors: make(map[string]Connector),
+		maxLag: int64(maxLag), publicURL: publicURL, shutdown: ctx.Done()}
+	if os.Getenv("SYNCD_ENABLE_FAKE") == "1" {
+		vendor := e.registerFakes()
+		defer vendor.Close()
+	}
+	server := http.Server{Addr: ":8770", Handler: e.handler(token), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second}
 	var group sync.WaitGroup
 	for range workers {
 		group.Go(func() { e.worker(ctx) })
@@ -112,5 +117,6 @@ func Run(ctx context.Context) error {
 		err = server.Shutdown(timeout)
 	}
 	group.Wait()
+	e.pollers.Wait()
 	return err
 }

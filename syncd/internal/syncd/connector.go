@@ -26,6 +26,43 @@ type AccountInfo struct {
 	Label string
 }
 
+type OAuthConnector interface {
+	OAuthConfig(publicURL string) OAuthSpec
+}
+
+type OAuthSpec struct {
+	AuthURL, TokenURL string
+	// Empty values use SYNCD_<KIND>_CLIENT_ID and _CLIENT_SECRET.
+	ClientID, ClientSecret string
+	Scopes                 []string
+	ExtraParams            map[string]string
+}
+
+type DeviceConnector interface {
+	DeviceConfig() DeviceSpec
+}
+
+type DeviceSpec struct {
+	DeviceURL, TokenURL, ClientID string
+	Scopes                        []string
+}
+
+type TokenConnector interface {
+	TokenFields() []Field
+}
+
+type Field struct {
+	Name   string `json:"name"`
+	Label  string `json:"label"`
+	Secret bool   `json:"secret"`
+	Help   string `json:"help"`
+}
+
+// Connectors are workspace-only unless they explicitly support personal data.
+type ScopedConnector interface {
+	ConnectionScopes() []string
+}
+
 // Sync fetches one page. Position belongs to the connector. Done idles a backfill.
 type Cursor struct {
 	ConnectionID string

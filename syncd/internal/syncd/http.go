@@ -1,6 +1,7 @@
 package syncd
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
@@ -37,6 +38,15 @@ type laneStatus struct {
 
 func (e *engine) handler(token string) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /kinds", e.kinds)
+	mux.HandleFunc("POST /connect", e.connect)
+	mux.HandleFunc("GET /connect/{flow_id}", e.flow)
+	mux.HandleFunc("GET /oauth/callback/{kind}", e.callback)
+	mux.HandleFunc("POST /connections/{id}/reconnect", e.connect)
+	if e.connectors["fake_oauth"] != nil {
+		mux.HandleFunc("GET /fake/authorize", e.fakeAuthorize)
+		mux.HandleFunc("GET /fake/verify", e.fakeVerify)
+	}
 	mux.HandleFunc("POST /connections", e.create)
 	mux.HandleFunc("GET /connections", e.list)
 	mux.HandleFunc("POST /connections/{id}/sync", e.syncNow)
@@ -112,32 +122,83 @@ func (e *engine) create(w http.ResponseWriter, r *http.Request) {
 	if input.AccountLabel == "" {
 		input.AccountLabel = account.Label
 	}
-	result := connection{
-		ID: rand.Text(), WorkspaceID: input.WorkspaceID, Kind: input.Kind, Scope: input.Scope,
-		OwnerUserID: input.OwnerUserID, AccountLabel: input.AccountLabel, Status: "active",
+	result, err := e.saveConnection(ctx, connection{
+		WorkspaceID: input.WorkspaceID, Kind: input.Kind, Scope: input.Scope,
+		OwnerUserID: input.OwnerUserID, AccountLabel: input.AccountLabel,
+	}, nil, input.Creds)
+	if err != nil {
+		databaseError(w, err)
+		return
 	}
-	ciphertext := e.cipher.Seal(nil, nil, input.Creds, []byte(result.ID))
-	err = pgx.BeginFunc(ctx, e.db, func(tx pgx.Tx) error {
+	respond(w, http.StatusCreated, result)
+}
+
+const connectionQuery = `
+        SELECT c.id,c.workspace_id,c.kind,c.scope,c.owner_user_id,c.account_label,c.status,c.last_error,
+               (SELECT count(*) FROM documents WHERE connection_id=c.id AND deleted_at IS NULL),
+               jsonb_object_agg(s.lane,jsonb_build_object('last_ok_at',s.last_ok_at,'next_run_at',s.next_run_at)),
+               c.created_at
+        FROM connections c JOIN sync_state s ON s.connection_id=c.id
+        WHERE c.workspace_id=$1 AND ($2::text IS NULL OR c.id=$2)
+        GROUP BY c.id ORDER BY c.created_at,c.id`
+
+func (e *engine) saveConnection(ctx context.Context, result connection, creator *string, creds json.RawMessage) (connection, error) {
+	reconnect := result.ID != ""
+	if !reconnect {
+		result.ID = rand.Text()
+	}
+	ciphertext := e.cipher.Seal(nil, nil, creds, []byte(result.ID))
+	err := pgx.BeginFunc(ctx, e.db, func(tx pgx.Tx) error {
+		// Access may have changed while the user was at the vendor.
+		if creator != nil {
+			var userID string
+			if err := tx.QueryRow(ctx, `
+                SELECT m.user_id FROM memberships m JOIN users u ON u.id=m.user_id
+                WHERE m.workspace_id=$1 AND m.user_id=$2 AND u.disabled_at IS NULL
+                  AND ($3='personal' OR m.role='admin') FOR SHARE`,
+				result.WorkspaceID, *creator, result.Scope).Scan(&userID); err != nil {
+				return err
+			}
+		}
+		if reconnect {
+			if err := tx.QueryRow(ctx, `
+                UPDATE connections SET account_label=$6, creds_ciphertext=$7, status='active', last_error=NULL
+                WHERE id=$1 AND workspace_id=$2 AND kind=$3 AND scope=$4 AND owner_user_id IS NOT DISTINCT FROM $5
+                RETURNING created_at`, result.ID, result.WorkspaceID, result.Kind, result.Scope, result.OwnerUserID,
+				result.AccountLabel, ciphertext).Scan(&result.CreatedAt); err != nil {
+				return err
+			}
+			// Fence off pages fetched with the old credentials, preserving both cursors.
+			if _, err := tx.Exec(ctx, `
+                UPDATE sync_state SET lease_owner=NULL,lease_expires_at=NULL,
+                    next_run_at=CASE WHEN lane='incremental' OR next_run_at IS NOT NULL THEN now() END
+                WHERE connection_id=$1`, result.ID); err != nil {
+				return err
+			}
+			rows, err := tx.Query(ctx, connectionQuery, result.WorkspaceID, result.ID)
+			if err != nil {
+				return err
+			}
+			result, err = pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[connection])
+			return err
+		}
 		if err := tx.QueryRow(ctx, `
-            INSERT INTO connections(id,workspace_id,kind,scope,owner_user_id,account_label,creds_ciphertext)
-            VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING created_at`,
-			result.ID, input.WorkspaceID, input.Kind, input.Scope, input.OwnerUserID, input.AccountLabel, ciphertext).
+            INSERT INTO connections(id,workspace_id,kind,scope,owner_user_id,account_label,creds_ciphertext,created_by)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING created_at`,
+			result.ID, result.WorkspaceID, result.Kind, result.Scope, result.OwnerUserID, result.AccountLabel, ciphertext, creator).
 			Scan(&result.CreatedAt); err != nil {
 			return err
+		}
+		result.Status = "active"
+		result.Lanes = map[string]laneStatus{
+			backfill: {NextRunAt: &result.CreatedAt}, incremental: {NextRunAt: &result.CreatedAt},
 		}
 		_, err := tx.Exec(ctx, `
             INSERT INTO sync_state(connection_id,lane,next_run_at)
             VALUES ($1,'backfill',now()),($1,'incremental',now())`, result.ID)
 		return err
 	})
-	if err != nil {
-		databaseError(w, err)
-		return
-	}
-	result.Lanes = map[string]laneStatus{
-		backfill: {NextRunAt: &result.CreatedAt}, incremental: {NextRunAt: &result.CreatedAt},
-	}
-	respond(w, http.StatusCreated, result)
+	return result, err
 }
 
 func (e *engine) list(w http.ResponseWriter, r *http.Request) {
@@ -146,13 +207,7 @@ func (e *engine) list(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "workspace_id required", http.StatusBadRequest)
 		return
 	}
-	rows, err := e.db.Query(r.Context(), `
-        SELECT c.id,c.workspace_id,c.kind,c.scope,c.owner_user_id,c.account_label,c.status,c.last_error,
-               (SELECT count(*) FROM documents WHERE connection_id=c.id AND deleted_at IS NULL),
-               jsonb_object_agg(s.lane,jsonb_build_object('last_ok_at',s.last_ok_at,'next_run_at',s.next_run_at)),
-               c.created_at
-        FROM connections c JOIN sync_state s ON s.connection_id=c.id
-        WHERE c.workspace_id=$1 GROUP BY c.id ORDER BY c.created_at,c.id`, workspace)
+	rows, err := e.db.Query(r.Context(), connectionQuery, workspace, nil)
 	if err != nil {
 		databaseError(w, err)
 		return

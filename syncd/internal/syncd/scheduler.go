@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -17,6 +18,9 @@ import (
 )
 
 type engine struct {
+	publicURL  string
+	shutdown   <-chan struct{}
+	pollers    sync.WaitGroup
 	db         *pgxpool.Pool
 	redis      *redis.Client
 	cipher     cipher.AEAD
@@ -87,9 +91,9 @@ func (e *engine) fetch(ctx context.Context, job lease, changes *page) (Cursor, e
 	if connector == nil {
 		return Cursor{}, errors.New("connector unavailable")
 	}
-	creds, err := e.cipher.Open(nil, nil, job.ciphertext, []byte(job.id))
+	creds, err := e.pageCredentials(ctx, job, connector)
 	if err != nil {
-		return Cursor{}, ErrAuth
+		return Cursor{}, err
 	}
 
 	ctx, cancel := context.WithCancel(ctx)

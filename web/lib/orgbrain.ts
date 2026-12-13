@@ -129,6 +129,51 @@ const SourcesOverview = z.object({
 })
 export type SourcesOverview = z.infer<typeof SourcesOverview>
 
+const ConnectionScope = z.enum(["workspace", "personal"])
+export type ConnectionScope = z.infer<typeof ConnectionScope>
+const ConnectorKind = z.object({
+  kind: z.string(),
+  auth: z.enum(["oauth_web", "oauth_loopback", "device_code", "token"]),
+  configured: z.boolean(),
+  reason: z.string().nullish(),
+  scopes: z.array(ConnectionScope),
+  fields: z.array(z.object({ name: z.string(), label: z.string(), secret: z.boolean(), help: z.string() })),
+})
+export type ConnectorKind = z.infer<typeof ConnectorKind>
+
+const Connection = z.object({
+  id: z.string(),
+  kind: z.string(),
+  scope: ConnectionScope,
+  account_label: z.string(),
+  status: z.enum(["active", "needs_auth", "paused", "error"]),
+  docs_count: z.number(),
+  last_error: z.string().nullish(),
+  lanes: z.record(z.string(), z.object({ last_ok_at: z.string().nullish() })),
+})
+export type Connection = z.infer<typeof Connection>
+const VendorURL = z.url({ protocol: /^https?$/ })
+const Device = z.object({
+  type: z.literal("device"),
+  flow_id: z.string(),
+  user_code: z.string(),
+  verification_uri: VendorURL,
+  expires_in: z.number().positive(),
+  interval: z.number().positive(),
+})
+export type Device = z.infer<typeof Device>
+const ConnectResult = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("redirect"), url: VendorURL }),
+  Device,
+  z.object({ type: z.literal("connected"), connection: Connection }),
+])
+const Flow = z.object({
+  status: z.enum(["pending", "connected", "failed", "expired"]),
+  error: z.string().optional(),
+  connection: Connection.optional(),
+})
+export type Flow = z.infer<typeof Flow>
+
 const SyncReport = z.object({
   saved: z.array(z.string()).optional(),
   added: z.number(),
@@ -273,6 +318,17 @@ export function createOrgbrain(opts: { base?: string; fetch?: typeof fetch } = {
     decide: (id: number, action: "approve" | "reject" | "forget") =>
       call(Memory, `/api/memories/${id}/${action}`, { method: "POST" }),
     sources: () => call(SourcesOverview, "/api/sources"),
+    connectorKinds: () => call(z.array(ConnectorKind), "/api/connectors/kinds"),
+    connections: () => call(z.array(Connection), "/api/connections", { cache: "no-store" }),
+    connect: (kind: string, scope: ConnectionScope, fields?: Record<string, string>) =>
+      call(ConnectResult, "/api/connections", send("POST", { kind, scope, fields })),
+    connectionFlow: (id: string, signal?: AbortSignal) =>
+      call(Flow, `/api/connections/flows/${encodeURIComponent(id)}`, { cache: "no-store", signal }),
+    reconnect: (id: string, fields?: Record<string, string>) =>
+      call(ConnectResult, `/api/connections/${encodeURIComponent(id)}/reconnect`, send("POST", { fields })),
+    connectionAction: (id: string, action: "sync" | "pause" | "resume") =>
+      call(Ok, `/api/connections/${encodeURIComponent(id)}/${action}`, { method: "POST" }),
+    disconnect: (id: string) => call(Ok, `/api/connections/${encodeURIComponent(id)}`, { method: "DELETE" }),
     upload(files: File[]) {
       const form = new FormData()
       for (const file of files) form.append("files", file, file.name)

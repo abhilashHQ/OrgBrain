@@ -28,6 +28,7 @@ from orgbrain.accounts import register_accounts
 from orgbrain.answer import collect_hits, collect_people, finalize
 from orgbrain.auth import Admin, SignedIn, SlackCaller, TurnCaller, token_hash
 from orgbrain.config import Settings
+from orgbrain.connections import router as connections_router
 from orgbrain.connectors.folder import sync_folder
 from orgbrain.db import ConnectorSource, ConversationStore
 from orgbrain.docs import DocReader
@@ -89,7 +90,7 @@ class ProposeRequest(BaseModel):
 
 def create_app(runtime, store: ConversationStore, memories=None, people=None, cache=None, embed=None,
                docs: DocReader | None = None, uploads: Path | None = None,
-               runtimes: RuntimeSettings | None = None, *, redis) -> FastAPI:
+               runtimes: RuntimeSettings | None = None, *, redis, syncd=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app):
         if docs is not None:
@@ -99,6 +100,8 @@ def create_app(runtime, store: ConversationStore, memories=None, people=None, ca
     app = FastAPI(title="orgbrain", lifespan=lifespan)
     app.state.sessions = store.sessions
     app.state.redis = redis
+    app.state.syncd = syncd
+    app.include_router(connections_router)
     people = people or PeopleStore(store.sessions)
     memories = memories or MemoryStore(store.sessions)
     register_accounts(app, people)
