@@ -123,6 +123,28 @@ func TestGoogleRateLimitsAndAuth(t *testing.T) {
 	}
 }
 
+func TestGoogleQuotaRejectionPausesTheWholeAccount(t *testing.T) {
+	connector := testGoogle(t, "gmail", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		fmt.Fprint(w, `{"error":{"message":"Quota exceeded for quota metric 'Total Query Cost'","errors":[{"reason":"rateLimitExceeded"}]}}`)
+	})
+	_, err := connector.Sync(t.Context(), googleCreds, Cursor{Lane: backfill, account: "alice@example.org"}, &page{})
+	if retryDelay(err, 0) != time.Minute {
+		t.Fatal("a 429 without Retry-After must wait out Google's per-minute window", err)
+	}
+	if !strings.Contains(err.Error(), "rateLimitExceeded: Quota exceeded") {
+		t.Fatal("the vendor reason and message must reach the log", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if err := connector.limiter.WaitN(ctx, "alice@example.org", 1); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("the other lane for the same account must also wait", err)
+	}
+	if err := connector.limiter.WaitN(t.Context(), "bob@example.org", 1); err != nil {
+		t.Fatal("other accounts keep their own quota", err)
+	}
+}
+
 func TestGoogleRefreshDuringPage(t *testing.T) {
 	for _, revoked := range []bool{false, true} {
 		connector := testGoogle(t, "gmail", func(w http.ResponseWriter, r *http.Request) {

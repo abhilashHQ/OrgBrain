@@ -131,6 +131,15 @@ func (api *googleAPI) get(ctx context.Context, path string, query url.Values) (i
 			delay = time.Until(at)
 		}
 	}
+	if status == http.StatusTooManyRequests {
+		// Google's per-user quotas are per minute and its 429s rarely carry Retry-After: wait the window out.
+		if delay <= 0 {
+			delay = time.Minute
+		}
+		if err := api.limiter.Pause(ctx, api.account, delay); err != nil {
+			return nil, err
+		}
+	}
 	return nil, &VendorError{Status: status, RetryAfter: delay, Reason: reason}
 }
 

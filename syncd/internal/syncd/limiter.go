@@ -53,9 +53,29 @@ redis.call('PEXPIRE', KEYS[1], math.ceil(burst * 1000 / rate))
 return wait
 `)
 
+// Drain the bucket so every caller for this account waits out the vendor's penalty, not just the one that got it.
+var pause = redis.NewScript(`
+local clock = redis.call('TIME')
+local now = clock[1] * 1000 + math.floor(clock[2] / 1000)
+local rate, burst, ms = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
+redis.call('HSET', KEYS[1], 'tokens', -rate * ms / 1000, 'at', now)
+redis.call('PEXPIRE', KEYS[1], ms + math.ceil(burst * 1000 / rate))
+return 0
+`)
+
 type limiter struct {
 	redis *redis.Client
 	kind  string
+}
+
+func (l limiter) key(account string) string {
+	return fmt.Sprintf("orgbrain:syncd:bucket:%s:%x", l.kind, sha256.Sum256([]byte(account)))
+}
+
+// Pause makes every request for the account wait at least d.
+func (l limiter) Pause(ctx context.Context, account string, d time.Duration) error {
+	limits := policies[l.kind]
+	return pause.Run(ctx, l.redis, []string{l.key(account)}, limits.rate, limits.burst, d.Milliseconds()).Err()
 }
 
 func (l limiter) Wait(ctx context.Context, account string) error {
@@ -65,7 +85,7 @@ func (l limiter) Wait(ctx context.Context, account string) error {
 // WaitN blocks until cost quota units are available. cost must not exceed the policy burst.
 func (l limiter) WaitN(ctx context.Context, account string, cost int) error {
 	limits := policies[l.kind]
-	key := fmt.Sprintf("orgbrain:syncd:bucket:%s:%x", l.kind, sha256.Sum256([]byte(account)))
+	key := l.key(account)
 	for {
 		wait, err := bucket.Run(ctx, l.redis, []string{key}, limits.rate, limits.burst, cost).Int64()
 		if err != nil || wait == 0 {

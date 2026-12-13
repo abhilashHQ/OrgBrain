@@ -159,7 +159,8 @@ type gmailHistory struct {
 }
 
 func (api *googleAPI) gmail(ctx context.Context, cursor *Cursor, position *googlePosition, emit Emitter) error {
-	query := url.Values{"maxResults": {"50"}}
+	// Small pages bound the work a quota rejection throws away: a failed page is fetched again from its start.
+	query := url.Values{"maxResults": {"10"}}
 	if position.Page != "" {
 		query.Set("pageToken", position.Page)
 	}
