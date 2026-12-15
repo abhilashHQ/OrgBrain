@@ -26,3 +26,5 @@ data/gate/
 data/leaderboard/
 data/demo_build/
 data/demo/
+.vercel
+.env.local

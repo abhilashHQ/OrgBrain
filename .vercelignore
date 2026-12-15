@@ -1,0 +1,7 @@
+/*
+!site
+!web
+node_modules
+.next
+site/out
+web/lib/fonts/*.woff2

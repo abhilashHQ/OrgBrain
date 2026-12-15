@@ -3,6 +3,11 @@
 An open-source company brain you run yourself: it reads your team's chat, email, tickets and docs, answers with
 citations, remembers what the team approves, and joins Slack.
 
+**Site:** [orgbrain-site.vercel.app](https://orgbrain-site.vercel.app), the landing page with a recorded answer replayed. The app
+itself runs on your own machine.
+
+![orgbrain answering a question on the Redwood demo: it searches, reads the sources, and answers with citations](docs/media/chat.gif)
+
 ![orgbrain landing page: a pixel brain in a meadow, next to approved notes and where they came from](docs/media/landing.png)
 
 <p>
