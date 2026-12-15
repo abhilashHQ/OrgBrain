@@ -25,3 +25,8 @@ connected folder; the page waits until they're searchable and links to a questio
 
 With the Slack bot running, every human message in a channel the bot is in gets indexed as it's posted. See
 [slack.md](slack.md).
+
+## notion and linear
+
+A workspace admin connects them from the Connectors page with a token. See [notion.md](notion.md) and
+[linear.md](linear.md).
