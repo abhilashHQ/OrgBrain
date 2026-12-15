@@ -77,7 +77,9 @@ type Cursor struct {
 	personal     bool
 	google       *googlePage
 	github       *githubPage
+	sweep        *sweepPage
 	refresh      func(context.Context) (json.RawMessage, error)
+	stored       func(context.Context, []string) (map[string]time.Time, error)
 }
 
 type Connector interface {

@@ -102,6 +102,7 @@ func Run(ctx context.Context) error {
 	e.connectors["github"] = github
 	github.pat = true
 	e.connectors["github_pat"] = github
+	e.connectors["notion"] = notionConnector{baseURL: "https://api.notion.com", limiter: limiter{redis: client, kind: "notion"}}
 	days, err := envInt("SYNCD_GMAIL_BACKFILL_DAYS", 365, 1)
 	if err != nil {
 		return err

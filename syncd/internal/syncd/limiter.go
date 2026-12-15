@@ -22,6 +22,8 @@ var policies = map[string]policy{
 	"github":       {rate: 1, burst: 10},
 	"gmail":        {rate: 90, burst: 100},
 	"google_drive": {rate: 10, burst: 10},
+	"linear":       {rate: 0.6, burst: 10},
+	"notion":       {rate: 3, burst: 6},
 	"slack":        {rate: 50.0 / 60, burst: 5, interval: 5 * time.Minute},
 	"fake":         {rate: 10, burst: 5, interval: 5 * time.Minute},
 }

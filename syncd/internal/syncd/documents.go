@@ -178,6 +178,11 @@ func (e *engine) commitPage(ctx context.Context, job lease, changes page, next C
 				return err
 			}
 		}
+		if next.sweep != nil {
+			if err := next.sweep.prepare(ctx, tx, job, &changes); err != nil {
+				return err
+			}
+		}
 		hashes, err := liveHashes(ctx, tx, job.id, changes)
 		if err != nil {
 			return err
