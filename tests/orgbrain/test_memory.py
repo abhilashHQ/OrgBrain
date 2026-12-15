@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from orgbrain.db import Base, ConversationStore, Outbox, Person
+from orgbrain.db import Base, ConversationStore, Document, Membership, Outbox, Person, User
 from orgbrain.memory import MemoryStore
 
 
@@ -18,7 +18,9 @@ async def store():
         await conn.run_sync(Base.metadata.create_all)
     sm = ConversationStore(engine).sessions
     async with sm.begin() as s:
-        s.add_all([Person(id="maria", name="Maria Lopez", is_admin=True), Person(id="sam", name="Sam Ortiz")])
+        s.add_all([User(id="maria", name="Maria Lopez", email="maria@example.com", password_hash="unused"),
+                   Membership(workspace_id="redwood", user_id="maria", role="admin"),
+                   Person(id="sam", name="Sam Ortiz", is_admin=True)])
     return MemoryStore(sm), sm
 
 
@@ -36,9 +38,10 @@ async def test_only_admins_decide_and_approval_indexes_the_memory():
     await mem.decide(mid, "forget", "maria")
     async with sm() as s:
         rows = [(o.kind, o.doc_id, o.payload) for o in (await s.execute(select(Outbox).order_by(Outbox.id))).scalars()]
-    assert rows[0][:2] == ("upsert", f"memory:{mid}") and rows[0][2]["source"] == "memory"
-    assert rows[0][2]["content"].startswith("Deploy freeze starts Dec 15\n\nProposed by Sam Ortiz, approved by Maria Lopez")
-    assert rows[1] == ("delete", f"memory:{mid}", {})
+        doc = await s.get(Document, f"memory:{mid}")
+    assert rows == [("upsert", doc.id, {}), ("delete", doc.id, {})]
+    assert doc.source == "memory" and doc.deleted_at and doc.principals == ["ws:redwood"]
+    assert doc.body.startswith("Deploy freeze starts Dec 15\n\nProposed by Sam Ortiz, approved by Maria Lopez")
 
 
 @pytest.mark.anyio

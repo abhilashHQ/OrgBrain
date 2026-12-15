@@ -3,7 +3,8 @@
 import { ChevronRight } from "lucide-react"
 import { useState } from "react"
 
-import { Brain, Critter } from "@/components/cast/cast"
+import { Brain } from "@/components/cast/cast"
+import { AppIcon } from "@/components/ob/app-icon"
 import { stepSummary, type StepLine } from "@/lib/steps"
 import { cn } from "@/lib/utils"
 
@@ -39,7 +40,7 @@ function Line({ step }: { step: StepLine }) {
         {step.sources?.length ? (
           <span className="ml-2 inline-flex translate-y-[2px] gap-1" aria-label={step.detail}>
             {step.sources.map((s) => (
-              <Critter key={s} source={s} size={14} title={s.replace(/_/g, " ")} />
+              <AppIcon key={s} source={s} size={13} />
             ))}
           </span>
         ) : null}

@@ -5,7 +5,7 @@
 //   npm run dev                      # or npm run build && npm start
 //   node e2e/app-smoke.mjs
 //
-// Env: E2E_BASE_URL (default http://localhost:3000), PLAYWRIGHT_CHROMIUM_PATH.
+// Env: ORGBRAIN_E2E_EMAIL, ORGBRAIN_E2E_PASSWORD, E2E_BASE_URL (default http://localhost:3000), PLAYWRIGHT_CHROMIUM_PATH.
 
 import { mkdirSync } from "node:fs"
 import path from "node:path"
@@ -17,6 +17,8 @@ import { chromium } from "playwright"
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const SHOTS = path.join(ROOT, "e2e", "screenshots")
 const BASE = process.env.E2E_BASE_URL ?? "http://localhost:3000"
+const { ORGBRAIN_E2E_EMAIL: email, ORGBRAIN_E2E_PASSWORD: password } = process.env
+if (!email || !password) throw new Error("set ORGBRAIN_E2E_EMAIL and ORGBRAIN_E2E_PASSWORD for an admin account")
 const QUESTION = "what did we decide about the canary rollout?"
 const MEMORY = "the billing service moved to the payments team in october"
 
@@ -53,22 +55,21 @@ const errors = []
 page.on("pageerror", (e) => errors.push(e.message))
 
 try {
-  // Who are you
-  await page.goto(BASE)
-  const picker = page.getByRole("dialog")
-  await picker.getByText("who are you?").waitFor()
-  await picker.getByText("admins can approve memories").waitFor()
-  await axe(page, "person picker")
-  await picker.getByRole("button", { name: /Monica Patel/ }).click()
-  await picker.waitFor({ state: "detached" })
-  check((await page.locator("aside").innerText()).includes("Monica Patel"), "signed in as monica patel")
+  await page.goto(`${BASE}/login`)
+  await axe(page, "login")
+  await page.getByLabel("email").fill(email)
+  await page.getByLabel("password").fill(password)
+  await page.getByRole("button", { name: "log in" }).click()
+  await page.locator("aside").waitFor()
+  const me = await (await page.request.get(`${BASE}/api/me`)).json()
+  check(me.role === "admin" && (await page.locator("aside").innerText()).includes(me.user.name), "signed in as admin")
 
   // Chat
   await page.getByRole("button", { name: QUESTION }).click()
   await page.locator('[data-role="answer"]').waitFor({ timeout: 240_000 })
   await page.waitForURL(/\/c\/[0-9a-f]+$/)
-  const chips = await page.locator('[data-role="answer"] [data-cite]').count()
-  check(chips >= 1, "answer has a citation chip", `${chips} chips`)
+  const cited = await page.locator('ul[aria-label="sources"] [data-cite]').count()
+  check(cited >= 1, "answer lists a source", `${cited} sources`)
   await page.getByRole("button", { name: "send" }).waitFor()
   check(
     (await page.locator('ul[aria-label="chats"]').innerText()).includes(QUESTION),
@@ -78,7 +79,7 @@ try {
   await axe(page, "chat")
 
   // Document viewer
-  await page.locator('[data-role="answer"] [data-cite]').first().click()
+  await page.locator('ul[aria-label="sources"] [data-cite]').first().click()
   const title = page.locator("#ob-doc-title")
   await page.locator('[data-role="document"]').waitFor({ timeout: 20_000 })
   check((await title.innerText()).trim().length > 0, "viewer shows a title", await title.innerText())
@@ -101,7 +102,7 @@ try {
   await page.getByRole("tab", { name: "remembered" }).click()
   const remembered = page.locator('[data-memory][data-status="approved"]', { hasText: MEMORY }).first()
   await remembered.waitFor()
-  check((await remembered.innerText()).includes("approved by Monica Patel"), "approved note is remembered")
+  check((await remembered.innerText()).includes(`approved by ${me.user.name}`), "approved note is remembered")
   await shot(page, "memory-remembered")
   await axe(page, "memory remembered")
   await remembered.hover()
@@ -114,13 +115,13 @@ try {
   await shot(page, "memory-history")
   await axe(page, "memory history")
 
-  // Sources
-  await page.goto(`${BASE}/sources`)
-  await page.locator("[data-source]").first().waitFor()
-  const cards = await page.locator("[data-source]").count()
-  check(cards >= 9, "corpus grid has 9+ cards", `${cards} cards`)
-  await shot(page, "sources")
-  await axe(page, "sources")
+  // Connectors
+  await page.goto(`${BASE}/connectors`)
+  await page.locator("[data-app-card]").first().waitFor()
+  const cards = await page.locator("[data-app-card]").count()
+  check(cards >= 8, "connectors page has 8+ app cards", `${cards} cards`)
+  await shot(page, "connectors")
+  await axe(page, "connectors")
 
   // Settings
   await page.goto(`${BASE}/settings`)

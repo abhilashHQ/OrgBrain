@@ -46,3 +46,11 @@ async def test_runtime_is_built_once_per_config():
     assert await rs.runtime() == await rs.runtime() == "rt-low" and len(calls) == 1
     await rs.set(RuntimeConfig(effort="high"))
     assert await rs.runtime() == "rt-high" and len(calls) == 2
+
+
+@pytest.mark.anyio
+async def test_workspace_runtime_does_not_change_redwood():
+    rs = await settings()
+    await rs.set(RuntimeConfig(model="team-model"), "team")
+    assert await rs.runtime("team") == "team-model"
+    assert await rs.get("redwood") == RuntimeConfig()

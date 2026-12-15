@@ -1,5 +1,6 @@
 import json
 
+import fakeredis
 import httpx
 import pytest
 
@@ -17,16 +18,21 @@ def test_iter_sse_pairs_events_with_data():
 
 
 @pytest.mark.anyio
-async def test_ask_waits_out_a_busy_api_then_streams():
+async def test_ask_follows_the_stream_with_a_fresh_ticket():
     calls = []
 
     def handler(request):
-        calls.append(json.loads(request.content))
+        assert request.headers["authorization"].startswith("Bearer ")
+        calls.append(request)
         if len(calls) == 1:
-            return httpx.Response(409, json={"error": "busy"})
+            assert request.method == "POST" and request.url.path == "/api/ask"
+            return httpx.Response(202, json={"run_id": "r1", "conversation_id": "c1"})
+        assert request.method == "GET" and request.url.path == "/api/runs/r1/events"
         return httpx.Response(200, text='event: answer\ndata: {"text": "ok"}\n\n', headers={"content-type": "text/event-stream"})
 
-    api = OrgbrainApi("http://t", httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://t"), retry_every=0)
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://t")
+    api = OrgbrainApi("http://t", fakeredis.aioredis.FakeRedis(), "redwood", http)
     events = [e async for e in api.ask("q", "c1", user_id="monica.patel", cache=False)]
     assert events == [("answer", {"text": "ok"})] and len(calls) == 2
-    assert calls[1] == {"message": "q", "conversation_id": "c1", "user_id": "monica.patel", "cache": False}
+    assert calls[0].headers["authorization"] != calls[1].headers["authorization"]
+    assert json.loads(calls[0].content) == {"message": "q", "conversation_id": "c1", "cache": False}

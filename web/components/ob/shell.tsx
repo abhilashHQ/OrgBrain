@@ -1,15 +1,16 @@
 "use client"
 
+import { Popover } from "@base-ui/react/popover"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useCallback, useEffect, useState } from "react"
-import { Menu, Plus, X } from "lucide-react"
+import { Menu, X } from "lucide-react"
 
 import { newChat } from "@/components/ob/chat"
 import { Brain } from "@/components/cast/cast"
 import { Nav } from "@/components/ob/nav"
 import { AdminPill, PersonAvatar, PersonPicker } from "@/components/ob/person-picker"
-import { onChatsChanged, useIdentity } from "@/lib/identity"
+import { MeContext, onChatsChanged, useMe, useSession } from "@/lib/identity"
 import { orgbrain, type ConversationRow } from "@/lib/orgbrain"
 import { cn } from "@/lib/utils"
 
@@ -21,20 +22,19 @@ export function LightOnly() {
   return null
 }
 
-function useChats(personId: string | undefined): ConversationRow[] {
-  const [chats, setChats] = useState<{ for: string; rows: ConversationRow[] } | null>(null)
+function useChats(): ConversationRow[] {
+  const [chats, setChats] = useState<ConversationRow[]>([])
   const load = useCallback(() => {
-    if (!personId) return
     orgbrain
-      .conversations(personId)
-      .then((rows) => setChats({ for: personId, rows }))
+      .conversations()
+      .then(setChats)
       .catch(() => {})
-  }, [personId])
+  }, [])
   useEffect(() => {
     load()
     return onChatsChanged(load)
   }, [load])
-  return chats && chats.for === personId ? chats.rows : []
+  return chats
 }
 
 function usePendingCount(enabled: boolean): number {
@@ -60,12 +60,79 @@ function usePendingCount(enabled: boolean): number {
 }
 
 export function Shell({ children }: { children: React.ReactNode }) {
+  const { me, error } = useSession()
+  if (error) return <p role="alert" className="m-auto">couldn&apos;t load your account. reload to try again.</p>
+  if (!me) return null
+  return (
+    <MeContext.Provider value={me}>
+      <SignedInShell>{children}</SignedInShell>
+    </MeContext.Provider>
+  )
+}
+
+function AccountMenu({ onPick }: { onPick: () => void }) {
+  const { user, workspace, workspaces, role, acting_as } = useMe()
+  const [error, setError] = useState(false)
+  const [pending, setPending] = useState(false)
+  const change = async (id?: string) => {
+    setPending(true)
+    try {
+      if (id) await orgbrain.switchWorkspace(id)
+      else await orgbrain.logout()
+      window.location.replace(id ? "/" : "/login")
+    } catch {
+      setError(true)
+      setPending(false)
+    }
+  }
+  const item = "block w-full truncate rounded-[9px] px-3 py-2 text-left text-[13px] hover:bg-ob-panel disabled:opacity-60"
+
+  return (
+    <div className="flex items-center gap-2.5 px-2 pt-3 pb-1.5">
+      <PersonAvatar person={user} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[13px] font-medium">{user.name}</p>
+        <p className="flex items-center gap-1.5 text-[11.5px] text-ob-ink-2">
+          {role === "admin" ? <AdminPill className="shrink-0" /> : null}
+          <span className="truncate">{workspace.name}</span>
+        </p>
+        {acting_as ? <p className="ob-meta truncate">as {acting_as.name}</p> : null}
+      </div>
+      <Popover.Root>
+        <Popover.Trigger className="ob-pill shrink-0 border border-ob-line bg-ob-bg px-2.5 text-[11.5px] leading-6 text-ob-ink-2 hover:text-ob-ink">
+          switch
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Positioner side="top" align="end" sideOffset={12} className="z-50">
+            <Popover.Popup className="ob ob-card max-h-[70vh] w-[218px] overflow-y-auto p-1.5 shadow-[var(--ob-shadow)]">
+              <Popover.Title className="ob-meta px-3 py-1">workspaces</Popover.Title>
+              {workspaces.map((w) => (
+                <button key={w.id} className={cn(item, w.id === workspace.id && "bg-ob-panel font-medium")}
+                  aria-current={w.id === workspace.id} disabled={pending || w.id === workspace.id} onClick={() => change(w.id)}>
+                  {w.name}{w.kind === "demo" ? " (demo)" : ""}
+                </button>
+              ))}
+              <div className="my-1.5 border-t border-ob-line" />
+              {workspace.kind === "demo" ? (
+                <Popover.Close className={item} onClick={onPick}>act as</Popover.Close>
+              ) : null}
+              <button className={item} disabled={pending} onClick={() => change()}>log out</button>
+              {error ? <p className="px-3 text-ob-error-ink" role="alert">couldn&apos;t save. try again.</p> : null}
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+    </div>
+  )
+}
+
+function SignedInShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const [open, setOpen] = useState(false)
   const [picking, setPicking] = useState(false)
-  const { person, ready } = useIdentity()
-  const chats = useChats(person?.id)
-  const pending = usePendingCount(Boolean(person?.is_admin))
+  const { role, workspace } = useMe()
+  const chats = useChats()
+  const pending = usePendingCount(role === "admin")
   const close = () => setOpen(false)
   const fresh = () => {
     close()
@@ -85,87 +152,47 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </button>
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-30 flex w-[248px] shrink-0 flex-col border-r border-ob-line bg-ob-bg px-3 pt-5 pb-3",
+          "fixed inset-y-0 left-0 z-30 flex w-[252px] shrink-0 flex-col border-r border-ob-line bg-ob-side px-2.5 pt-3.5 pb-2.5",
           "transition-transform min-[900px]:sticky min-[900px]:top-0 min-[900px]:h-dvh min-[900px]:translate-x-0",
           open ? "translate-x-0" : "-translate-x-full",
         )}
       >
-        <Link href="/" onClick={fresh} className="flex items-center gap-2 px-3 max-[899px]:pl-12">
-          <Brain size={26} />
-          <span className="text-[19px] font-medium tracking-[-0.035em]">orgbrain</span>
+        <Link href="/" onClick={fresh} className="flex items-center gap-2 px-2 pt-1 pb-3.5 max-[899px]:pl-12">
+          <Brain size={24} />
+          <span className="text-[16px] font-semibold tracking-[-0.02em]">orgbrain</span>
         </Link>
-        <Link
-          href="/"
-          onClick={fresh}
-          className="ob-pill mt-5 mb-3 flex h-10 items-center justify-center gap-1.5 bg-ob-ink text-[14px] font-medium text-white hover:bg-black/80"
-        >
-          <Plus className="size-4" aria-hidden />
-          new chat
-        </Link>
-        <Nav onNavigate={close} badges={{ memory: pending }} />
-        <div className="mt-6 min-h-0 flex-1 overflow-y-auto">
-          {person ? (
-            <>
-              <h2 className="ob-mono px-3 pb-1.5 text-ob-muted">chats</h2>
-              {chats.length ? (
-                <ul aria-label="chats" className="flex flex-col gap-0.5">
-                  {chats.map((c) => {
-                    const href = `/c/${c.id}`
-                    return (
-                      <li key={c.id}>
-                        <Link
-                          href={href}
-                          onClick={close}
-                          aria-current={pathname === href ? "page" : undefined}
-                          className={cn(
-                            "block truncate rounded-[14px] px-3 py-1.5 text-[13.5px]",
-                            pathname === href ? "bg-ob-panel text-ob-ink" : "text-ob-muted hover:bg-ob-panel hover:text-ob-ink",
-                          )}
-                        >
-                          {c.title || "untitled"}
-                        </Link>
-                      </li>
-                    )
-                  })}
-                </ul>
-              ) : (
-                <p className="ob-meta px-3">your chats show up here.</p>
-              )}
-            </>
-          ) : null}
-        </div>
-        <div className="border-t border-ob-line pt-3">
-          {person ? (
-            <div className="flex items-center gap-2.5 px-2">
-              <PersonAvatar person={person} />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[14px] font-medium">{person.name}</p>
-                <p className="ob-meta flex items-center gap-1.5">
-                  {person.is_admin ? <AdminPill className="shrink-0" /> : null}
-                  <span className="truncate">{person.role || "redwood"}</span>
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPicking(true)}
-                className="ob-pill shrink-0 bg-ob-panel px-3 text-[12.5px] leading-7 hover:bg-ob-line"
-              >
-                switch
-              </button>
-            </div>
+        <Nav onNavigate={close} onNewChat={fresh} badges={{ memory: pending }} />
+        <div className="mt-5 min-h-0 flex-1 overflow-y-auto">
+          <h2 className="px-2.5 pb-1.5 text-[11.5px] text-ob-muted">recent</h2>
+          {chats.length ? (
+            <ul aria-label="chats" className="flex flex-col gap-px">
+              {chats.map((c) => {
+                const href = `/c/${c.id}`
+                return (
+                  <li key={c.id}>
+                    <Link
+                      href={href}
+                      onClick={close}
+                      aria-current={pathname === href ? "page" : undefined}
+                      className={cn(
+                        "block truncate rounded-[9px] px-2.5 py-1.5 text-[13px]",
+                        pathname === href ? "bg-[#ececef] text-ob-ink" : "text-ob-ink-2 hover:bg-[#ececef] hover:text-ob-ink",
+                      )}
+                    >
+                      {c.title || "untitled"}
+                    </Link>
+                  </li>
+                )
+              })}
+            </ul>
           ) : (
-            <button
-              type="button"
-              onClick={() => setPicking(true)}
-              className="ob-pill h-10 w-full bg-ob-panel text-[14px] hover:bg-ob-line"
-            >
-              pick who you are
-            </button>
+            <p className="ob-meta px-2.5">your chats show up here.</p>
           )}
         </div>
+        <AccountMenu onPick={() => setPicking(true)} />
       </aside>
       {open ? <div className="fixed inset-0 z-20 bg-black/10 min-[900px]:hidden" onClick={close} aria-hidden /> : null}
-      <PersonPicker open={picking || (ready && person === null)} onOpenChange={setPicking} />
+      {workspace.kind === "demo" ? <PersonPicker open={picking} onOpenChange={setPicking} /> : null}
       <main className="min-w-0 flex-1">{children}</main>
     </>
   )

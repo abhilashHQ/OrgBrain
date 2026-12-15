@@ -6,7 +6,7 @@ import { useEffect, useState } from "react"
 import { Answer, type OpenDoc } from "@/components/ob/answer"
 import { Steps } from "@/components/ob/steps"
 import { Avatar } from "@/components/cast/cast"
-import { useIdentity } from "@/lib/identity"
+import { useMe } from "@/lib/identity"
 import { orgbrain, OrgbrainError, type Memory } from "@/lib/orgbrain"
 import type { TurnState } from "@/lib/turn"
 
@@ -15,7 +15,7 @@ export function memoriesChanged() {
 }
 
 function MemoryProposal({ id }: { id: number }) {
-  const { person } = useIdentity()
+  const { role } = useMe()
   const [memory, setMemory] = useState<Memory | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -32,11 +32,10 @@ function MemoryProposal({ id }: { id: number }) {
   }, [id])
 
   const decide = async (action: "approve" | "reject") => {
-    if (!person) return
     setBusy(true)
     setError(null)
     try {
-      setMemory(await orgbrain.decide(id, action, person.id))
+      setMemory(await orgbrain.decide(id, action))
       memoriesChanged()
     } catch (e) {
       setError(e instanceof OrgbrainError && e.status === 403 ? "you need to be an admin for that" : "that didn't go through, try again")
@@ -51,7 +50,7 @@ function MemoryProposal({ id }: { id: number }) {
     <div className="ob-panel ob-lift flex flex-col gap-3 p-5" data-role="memory-proposal" data-status={memory.status}>
       <div className="flex items-center gap-2.5">
         <Avatar
-          id={memory.status === "approved" ? "memory" : "brain"}
+          id="brain"
           status={pending ? "waiting" : undefined}
           eyes={memory.status === "rejected" ? "closed" : undefined}
           size={32}
@@ -64,7 +63,7 @@ function MemoryProposal({ id }: { id: number }) {
           {memory.status}
           {memory.decided_by_name ? ` by ${memory.decided_by_name}` : ""}
         </p>
-      ) : person?.is_admin ? (
+      ) : role === "admin" ? (
         <div className="grid gap-2" role="group" aria-label="decide">
           <Choice k="A" disabled={busy} onClick={() => decide("approve")} text="approve, remember it" />
           <Choice k="B" disabled={busy} onClick={() => decide("reject")} text="reject, leave it out" />
@@ -103,7 +102,6 @@ function Choice({
 }
 
 const FAILURES: Partial<Record<TurnState["status"], string>> = {
-  busy: "orgbrain is answering someone else, try again in a moment",
   dropped: "lost the connection before the answer",
   aborted: "stopped",
 }
@@ -126,11 +124,15 @@ export function Turn({
   return (
     <section className="flex flex-col gap-4" data-role="turn">
       <div className="flex justify-end">
-        <p className="max-w-[85%] rounded-[22px] bg-ob-panel px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap" data-role="question">
+        <p className="max-w-[85%] rounded-[18px] bg-ob-side px-4 py-2.5 text-[14.5px] leading-relaxed whitespace-pre-wrap" data-role="question">
           {turn.question}
         </p>
       </div>
-      <Steps steps={turn.steps} running={running} thinking={running && !turn.draft} seconds={turn.seconds} />
+      {running && turn.ahead !== undefined ? (
+        <p className="text-[14px] text-ob-muted" role="status">waiting, {turn.ahead} ahead</p>
+      ) : (
+        <Steps steps={turn.steps} running={running} thinking={running && !turn.draft} seconds={turn.seconds} />
+      )}
       {turn.answer ? (
         <Answer
           text={turn.answer.text}

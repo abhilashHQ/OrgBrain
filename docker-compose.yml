@@ -11,6 +11,7 @@ x-env: &env
 services:
   qdrant:
     image: qdrant/qdrant:v1.19.1
+    mem_limit: 1536m
     ports: ["127.0.0.1:${ORGBRAIN_QDRANT_PORT:-6333}:6333"]
     volumes: [qdrant:/qdrant/storage]
     environment:
@@ -19,6 +20,7 @@ services:
 
   postgres:
     image: postgres:17
+    mem_limit: 256m
     ports: ["127.0.0.1:${ORGBRAIN_POSTGRES_PORT:-5432}:5432"]
     environment:
       POSTGRES_USER: orgbrain
@@ -33,12 +35,14 @@ services:
 
   redis:
     image: redis:8
+    mem_limit: 128m
     ports: ["127.0.0.1:${ORGBRAIN_REDIS_PORT:-6379}:6379"]
     volumes: [redis:/data]
     restart: unless-stopped
 
   migrate:
     image: orgbrain
+    mem_limit: 256m
     build: { context: ., dockerfile: docker/app.Dockerfile }
     command: alembic upgrade head
     environment: *env
@@ -47,6 +51,7 @@ services:
 
   models:
     image: orgbrain-models
+    mem_limit: 2g
     build: { context: ., dockerfile: docker/models.Dockerfile }
     gpus: all
     volumes: [hf:/hf]
@@ -59,6 +64,7 @@ services:
 
   search:
     image: orgbrain
+    mem_limit: 384m
     command: orgbrain-search --backend qdrant --host 0.0.0.0
     environment: *env
     volumes: [data:/app/data]
@@ -70,21 +76,42 @@ services:
 
   api:
     image: orgbrain
+    mem_limit: 768m
     command: orgbrain-api --host 0.0.0.0 ${ORGBRAIN_API_ARGS:-}
+    environment:
+      <<: *env
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ORGBRAIN_PUBLIC_URL: ${ORGBRAIN_PUBLIC_URL:-}
+      ORGBRAIN_SYNCD_URL: ${ORGBRAIN_SYNCD_URL:-http://syncd:8770}
+      SYNCD_INTERNAL_TOKEN: ${SYNCD_INTERNAL_TOKEN:-}
+    volumes: [data:/app/data]
+    ports: ["127.0.0.1:${ORGBRAIN_API_PORT:-8000}:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_started }
+    restart: unless-stopped
+
+  runner:
+    image: orgbrain
+    mem_limit: 512m
+    command: orgbrain-runner ${ORGBRAIN_API_ARGS:-}
     # Codex's read-only sandbox (bubblewrap) needs user namespaces, which Docker's default seccomp profile blocks.
     security_opt: [seccomp=unconfined]
     environment:
       <<: *env
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ORGBRAIN_RUN_CONCURRENCY: ${ORGBRAIN_RUN_CONCURRENCY:-2}
+      ORGBRAIN_RUN_WORKSPACE_CONCURRENCY: ${ORGBRAIN_RUN_WORKSPACE_CONCURRENCY:-}
     volumes: [data:/app/data, codex:/root/.codex]
-    ports: ["127.0.0.1:${ORGBRAIN_API_PORT:-8000}:8000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
       search: { condition: service_started }
+      redis: { condition: service_started }
     restart: unless-stopped
 
   worker:
     image: orgbrain
+    mem_limit: 384m
     command: orgbrain-worker
     environment: *env
     volumes: [data:/app/data]
@@ -93,8 +120,32 @@ services:
       models: { condition: service_healthy }
     restart: unless-stopped
 
+  syncd:
+    build: { context: syncd }
+    mem_limit: 64m
+    environment:
+      <<: *env
+      GOMEMLIMIT: 48MiB
+      ORGBRAIN_PUBLIC_URL: ${ORGBRAIN_PUBLIC_URL:-http://localhost:${ORGBRAIN_WEB_PORT:-3000}}
+      ORGBRAIN_SECRET_KEY: ${ORGBRAIN_SECRET_KEY:-}
+      SYNCD_INTERNAL_TOKEN: ${SYNCD_INTERNAL_TOKEN:-}
+      SYNCD_WORKERS: ${SYNCD_WORKERS:-4}
+      SYNCD_MAX_INGEST_LAG: ${SYNCD_MAX_INGEST_LAG:-5000}
+      SYNCD_ENABLE_FAKE: ${SYNCD_ENABLE_FAKE:-0}
+      SYNCD_GOOGLE_CLIENT_ID: ${SYNCD_GOOGLE_CLIENT_ID:-}
+      SYNCD_GOOGLE_CLIENT_SECRET: ${SYNCD_GOOGLE_CLIENT_SECRET:-}
+      SYNCD_GMAIL_BACKFILL_DAYS: ${SYNCD_GMAIL_BACKFILL_DAYS:-365}
+      SYNCD_GITHUB_CLIENT_ID: ${SYNCD_GITHUB_CLIENT_ID:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
   web:
     image: orgbrain-web
+    mem_limit: 256m
     build: { context: web, args: { ORGBRAIN_API_URL: http://api:8000 } }
     ports: ["127.0.0.1:${ORGBRAIN_WEB_PORT:-3000}:3000"]
     depends_on: [api]
@@ -103,6 +154,7 @@ services:
   slack:
     profiles: [slack]
     image: orgbrain
+    mem_limit: 512m
     command: orgbrain-slack run
     security_opt: [seccomp=unconfined]
     environment:
@@ -110,6 +162,7 @@ services:
       ORGBRAIN_SLACK_BOT_TOKEN: ${ORGBRAIN_SLACK_BOT_TOKEN:-}
       ORGBRAIN_SLACK_APP_TOKEN: ${ORGBRAIN_SLACK_APP_TOKEN:-}
       ORGBRAIN_SLACK_USERS: ${ORGBRAIN_SLACK_USERS:-{}}
+      ORGBRAIN_SLACK_WORKSPACE: ${ORGBRAIN_SLACK_WORKSPACE:-redwood}
     volumes: [data:/app/data, codex:/root/.codex]
     depends_on: [api]
     restart: unless-stopped

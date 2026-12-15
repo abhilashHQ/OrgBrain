@@ -170,3 +170,56 @@ async def test_restore_refuses_a_collection_with_points_without_force(build, tmp
     with pytest.raises(FileExistsError, match="chunks"):
         await demo_index.restore(read_manifest(build / MANIFEST), build, _settings(tmp_path), people=people_store)
     assert fake_qdrant["uploads"] == []
+
+
+def test_upload_snapshot_moves_the_restored_index_to_disk(tmp_path, monkeypatch):
+    snap = tmp_path / "chunks.snapshot"
+    snap.write_bytes(b"x")
+    calls = []
+
+    class Ok:
+        def raise_for_status(self):
+            return None
+
+    monkeypatch.setattr(demo_index.httpx, "post", lambda url, **kw: calls.append(("post", url)) or Ok())
+    monkeypatch.setattr(demo_index.httpx, "patch", lambda url, json, **kw: calls.append(("patch", url, json)) or Ok())
+    monkeypatch.setattr(demo_index, "demo_scope", lambda url, collections: calls.append(("scope", url, collections)))
+    demo_index.upload_snapshot("http://q:6333", "chunks", snap)
+    assert calls == [
+        ("post", "http://q:6333/collections/chunks/snapshots/upload"),
+        ("patch", "http://q:6333/collections/chunks", {"hnsw_config": {"on_disk": True}}),
+        ("scope", "http://q:6333", ("chunks",)),
+    ]
+
+
+def test_demo_scope_only_backfills_missing_points_in_batches(monkeypatch):
+    from qdrant_client import QdrantClient, models
+
+    from orgbrain.qdrant_store import CHUNKS, DOCS, ensure_collections
+
+    client = QdrantClient(":memory:")
+    ensure_collections(client, dim=2)
+    monkeypatch.setattr(demo_index, "QdrantClient", lambda **kwargs: client)
+    monkeypatch.setattr(client, "close", lambda: None)
+    existing = {"workspace_id": "team", "principals": ["user:a"]}
+    payloads = [{}, {}, {}, {"workspace_id": "redwood"}, {"principals": ["ws:redwood"]}, existing]
+    updates = []
+    set_payload = client.set_payload
+
+    def record(collection, payload, points, **kwargs):
+        updates.append((collection, len(points.must[1].has_id)))
+        set_payload(collection, payload, points, **kwargs)
+
+    monkeypatch.setattr(client, "set_payload", record)
+    for collection in (DOCS, CHUNKS):
+        vector = {"dense": [1., 0.]} if collection == CHUNKS else {"bm25": models.SparseVector(indices=[1], values=[1.])}
+        client.upsert(collection, [models.PointStruct(id=i, vector=vector, payload={**p, "doc_id": str(i)})
+                                   for i, p in enumerate(payloads)])
+    for _ in range(2):
+        demo_index.demo_scope("http://q.test", batch=2)
+    assert updates == [(collection, count) for collection in (DOCS, CHUNKS) for count in (2, 2, 1)]
+    for collection in (DOCS, CHUNKS):
+        points, _ = client.scroll(collection)
+        for point in points:
+            expected = existing if point.id == 5 else {"workspace_id": "redwood", "principals": ["ws:redwood"]}
+            assert point.payload == {"doc_id": str(point.id), **expected}

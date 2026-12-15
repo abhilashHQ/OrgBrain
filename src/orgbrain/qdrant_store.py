@@ -1,10 +1,12 @@
 """Qdrant-backed search: BM25 over whole documents and dense MaxP over chunks, fused by doc, reranked.
 
-  documents  one point per doc: sparse "bm25" (IDF modifier), payload doc_id, source, title, content (on disk)
+  documents  one point per doc: sparse "bm25" (IDF modifier, index on disk), payload doc_id, source, title, content
+             (on disk)
+  chunks     one point per 512-token chunk: dense "dense" (fp16 and HNSW graph on disk, binary quantization in RAM),
+             payload doc_id, source, chunk_idx
 
-Exact phrase lookup goes to a PhraseIndex (SQLite FTS5, orgbrain.fts) when one is given.
-  chunks     one point per 512-token chunk: dense "dense" (fp16 on disk, binary quantization in RAM), payload doc_id,
-             source, chunk_idx
+Exact phrase lookup goes to a PhraseIndex (SQLite FTS5, orgbrain.fts) when one is given. Only the binary codes stay
+in RAM so the stack fits a small Docker VM.
 """
 
 import re
@@ -20,6 +22,7 @@ from entsearch.retrieval.rrf import rrf
 from orgbrain.bm25 import query_vector
 from orgbrain.fts import PhraseIndex, ensure_live
 from orgbrain.refs import ref
+from orgbrain.scope import Scope
 from orgbrain.search import Doc, Hit
 
 DOCS, CHUNKS = "documents", "chunks"
@@ -66,11 +69,19 @@ def chunk_point_id(doc_id: str, chunk_idx: int) -> str:
     return str(uuid.uuid5(_NS, f"orgbrain:chunk:{doc_id}:{chunk_idx}"))
 
 
+# The same on-disk layout as ensure_collections, as REST PATCH bodies, for collections restored from older snapshots.
+ON_DISK_PATCHES = {
+    CHUNKS: {"hnsw_config": {"on_disk": True}},
+    DOCS: {"sparse_vectors": {"bm25": {"index": {"on_disk": True}}}},
+}
+
+
 def ensure_collections(client: QdrantClient, dim: int = DIM, bulk: bool = False) -> None:
     if not client.collection_exists(DOCS):
         client.create_collection(
             DOCS, vectors_config={}, on_disk_payload=True,
-            sparse_vectors_config={"bm25": models.SparseVectorParams(modifier=models.Modifier.IDF)},
+            sparse_vectors_config={"bm25": models.SparseVectorParams(
+                modifier=models.Modifier.IDF, index=models.SparseIndexParams(on_disk=True))},
         )
     if not client.collection_exists(CHUNKS):
         client.create_collection(
@@ -78,11 +89,28 @@ def ensure_collections(client: QdrantClient, dim: int = DIM, bulk: bool = False)
             vectors_config={"dense": models.VectorParams(size=dim, distance=models.Distance.COSINE, on_disk=True,
                                                          datatype=models.Datatype.FLOAT16)},
             quantization_config=models.BinaryQuantization(binary=models.BinaryQuantizationConfig(always_ram=True)),
+            hnsw_config=models.HnswConfigDiff(on_disk=True),
             optimizers_config=models.OptimizersConfigDiff(indexing_threshold=0) if bulk else None,
         )
     for name in (DOCS, CHUNKS):
         for field in ("doc_id", "source"):
             client.create_payload_index(name, field, models.PayloadSchemaType.KEYWORD)
+        ensure_scope_indexes(client, name)
+
+
+def ensure_scope_indexes(client: QdrantClient, collection: str) -> None:
+    client.create_payload_index(collection, "workspace_id", models.KeywordIndexParams(type="keyword", is_tenant=True))
+    client.create_payload_index(collection, "principals", models.PayloadSchemaType.KEYWORD)
+
+
+def scope_filter(scope: Scope, sources: list[str] | None = None) -> models.Filter:
+    conditions = [
+        models.FieldCondition(key="workspace_id", match=models.MatchValue(value=scope.workspace_id)),
+        models.FieldCondition(key="principals", match=models.MatchAny(any=list(scope.principals))),
+    ]
+    if sources:
+        conditions.append(models.FieldCondition(key="source", match=models.MatchAny(any=sources)))
+    return models.Filter(must=conditions)
 
 
 class Models(Protocol):
@@ -103,15 +131,8 @@ class QdrantSearch:
         from orgbrain.models_client import ModelsClient
 
         ensure_live(settings.live_path)
-        phrases = (PhraseIndex(settings.fts_path, settings.docstore_path, settings.live_path)
-                   if settings.fts_path.exists() else None)
+        phrases = PhraseIndex(settings.fts_path, settings.docstore_path, settings.live_path)
         return cls(QdrantClient(url=settings.qdrant_url, timeout=120), ModelsClient(settings.models_url), phrases=phrases)
-
-    @staticmethod
-    def _filter(sources: list[str] | None) -> models.Filter | None:
-        if not sources:
-            return None
-        return models.Filter(must=[models.FieldCondition(key="source", match=models.MatchAny(any=list(sources)))])
 
     def _bm25(self, query: str, flt) -> list[str]:
         ids, vals = query_vector(query)
@@ -127,39 +148,48 @@ class QdrantSearch:
             group_size=1, query_filter=flt, search_params=self.params, with_payload=False)
         return [g.id for g in res.groups]
 
-    def _docs(self, doc_ids: list[str]) -> dict[str, dict]:
-        pts = self.client.retrieve(DOCS, ids=[doc_point_id(d) for d in doc_ids],
-                                   with_payload=["doc_id", "source", "title", "content"])
-        return {p.payload["doc_id"]: p.payload for p in pts}
+    def _docs(self, doc_ids: list[str], scope: Scope, sources: list[str] | None = None) -> dict[str, dict]:
+        flt = scope_filter(scope, sources)
+        flt.must.append(models.HasIdCondition(has_id=[doc_point_id(d) for d in doc_ids]))
+        pts, _ = self.client.scroll(DOCS, scroll_filter=flt, limit=len(doc_ids),
+                                    with_payload=["doc_id", "source", "title", "content", "principals"])
+        docs = {}
+        for point in pts:
+            payload = point.payload
+            payload["restricted"] = f"ws:{scope.workspace_id}" not in payload.pop("principals")
+            docs[payload["doc_id"]] = payload
+        return docs
 
-    def fuse(self, query: str, sources: list[str] | None) -> list[tuple[str, float]]:
-        flt = self._filter(sources)
+    def fuse(self, query: str, sources: list[str] | None, *, scope: Scope) -> list[tuple[str, float]]:
+        flt = scope_filter(scope, sources)
         lists = [l for l in (self._bm25(query, flt), self._dense(query, flt)) if l]
         return rrf(lists, k=RRF_K, top_n=FUSE_DEPTH) if lists else []
 
-    def search(self, query: str, sources: list[str] | None, k: int, offset: int = 0) -> list[Hit]:
-        fused = self.fuse(query, sources)
+    def search(self, query: str, sources: list[str] | None, k: int, offset: int = 0, *, scope: Scope) -> list[Hit]:
+        fused = self.fuse(query, sources, scope=scope)
         if not fused:
             return []
-        ids = [d for d, _ in fused]
+        ids = [d for d, _ in fused[:max(offset + k, RERANK_DEPTH)]]
+        docs = self._docs(ids, scope, sources)
+        # A document may have been deleted or had its ACL changed since fusion.
+        ids = [d for d in ids if d in docs]
+        if not ids:
+            return []
         head = ids[:RERANK_DEPTH]
-        docs = self._docs(ids[: max(offset + k, RERANK_DEPTH)])
         scores = np.asarray(self.models.rerank(query, [doc_text(docs[d]["title"], docs[d]["content"]) for d in head]))
         ranked = [head[i] for i in np.argsort(-scores, kind="stable")] + ids[RERANK_DEPTH:]
         score = {**dict(fused), **dict(zip(head, scores.tolist()))}
-        return [Hit(ref(d), d, docs[d]["source"], docs[d]["title"], best_passage(docs[d]["content"], query), score[d])
+        return [Hit(ref(d), d, docs[d]["source"], docs[d]["title"], best_passage(docs[d]["content"], query),
+                    score[d], docs[d]["restricted"])
                 for d in ranked[offset:offset + k]]
 
-    def lookup(self, phrase: str, sources: list[str] | None, k: int) -> list[Hit]:
+    def lookup(self, phrase: str, sources: list[str] | None, k: int, *, scope: Scope) -> list[Hit]:
         """Documents whose title or text contains the exact phrase (case-insensitive), best BM25 match first."""
         if self.phrases is None:
             raise NotImplementedError("no phrase index configured (build one with python -m orgbrain.fts)")
-        return [Hit(ref(d), d, src, title, snippet_around(content, phrase), None)
-                for d, src, title, content in self.phrases.search(phrase, sources, k)]
+        return [Hit(ref(d), d, src, title, snippet_around(content, phrase), None, restricted)
+                for d, src, title, content, restricted in self.phrases.search(phrase, sources, k, scope=scope)]
 
-    def read_doc(self, doc_id: str) -> Doc | None:
-        pts = self.client.retrieve(DOCS, ids=[doc_point_id(doc_id)], with_payload=True)
-        if not pts:
-            return None
-        p = pts[0].payload
-        return Doc(p["doc_id"], p["source"], p["title"], p["content"])
+    def read_doc(self, doc_id: str, *, scope: Scope) -> Doc | None:
+        doc = self._docs([doc_id], scope).get(doc_id)
+        return Doc(**doc) if doc else None

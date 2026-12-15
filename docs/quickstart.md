@@ -16,7 +16,7 @@
 git clone https://github.com/abhilashHQ/OrgBrain.git orgbrain && cd orgbrain
 cp .env.example .env
 docker compose up -d
-docker compose run --rm api codex login --device-auth
+docker compose run --rm runner codex login --device-auth
 docker compose run --rm api orgbrain demo
 ```
 
@@ -33,6 +33,9 @@ What each step does:
 3. `orgbrain demo` downloads the prebuilt Redwood index (9.1 GB) from Hugging Face, checks every file's sha256 and
    loads it: two Qdrant collections, the document store, the phrase index and 883 people. Loading took about 10 minutes
    here. The search service waits for the index and starts answering on its own once it's in.
+
+For a signed-in workspace, follow the [Gmail and Google Drive setup guide](google.md) to enable the Google card
+on the Connectors page. The Redwood demo uses its bundled mail and files.
 
 ## how fast it is
 
@@ -69,10 +72,10 @@ up    api       {"status":"ok","runtime":"codex","model":"gpt-6-luna"}
 - **`dependency failed to start: container ... models is unhealthy`.** The models container is still downloading the
   Qwen models. It gets 30 minutes before Docker gives up on it. Run `docker compose up -d` again once
   `docker compose logs models` shows the weights loaded.
-- **A follow-up question fails with `thread/resume failed`.** Codex is reading a Codex home it can't use. The api keeps
+- **A follow-up question fails with `thread/resume failed`.** Codex is reading a Codex home it can't use. The runner keeps
   its own login in the `codex` volume; don't mount your machine's `~/.codex` into it.
 - **Codex says it can't create a namespace (`bwrap: No permissions to create a new namespace`).** Codex's read-only
-  sandbox needs user namespaces, which Docker's default seccomp profile blocks. The api and slack services run with
+  sandbox needs user namespaces, which Docker's default seccomp profile blocks. The runner and slack services run with
   `security_opt: [seccomp=unconfined]` for this; keep that line if you edit the compose file.
 - **The api takes minutes to start on Windows.** The data has to live in the `data` volume, not in a folder bind
   mounted from Windows, which reads at about 35 MB/s inside Docker Desktop.

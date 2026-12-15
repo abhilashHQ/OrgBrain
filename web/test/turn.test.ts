@@ -49,6 +49,9 @@ describe("turnReducer", () => {
 
   it("errors and fails", () => {
     expect(run([{ event: "error", data: { message: "boom" } }])).toMatchObject({ status: "error", error: "boom" })
-    expect(turnReducer(startTurn("q", 0), { type: "fail", status: "busy" }).status).toBe("busy")
+    const waiting = run([{ event: "queued", data: { ahead: 2 } }])
+    expect(waiting.ahead).toBe(2)
+    expect(turnReducer(waiting, { type: "event", event: { event: "started", data: {} } }).ahead).toBeUndefined()
+    expect(run([{ event: "cancelled", data: {} }]).status).toBe("aborted")
   })
 })

@@ -34,6 +34,7 @@ demo = [
     "uvicorn>=0.54",
 ]
 app = [
+    "argon2-cffi>=23.1",
     "mcp>=2.3,<3",
     "fastapi>=0.115",
     "sse-starlette>=3.5",
@@ -43,6 +44,7 @@ app = [
     "alembic>=1.14",
     "asyncpg>=0.30",
     "redis>=5.2",
+    "prometheus-client>=0.21",
     "pypdf>=5.1",
     "python-docx>=1.1",
     "slack_bolt>=1.21",
@@ -62,6 +64,7 @@ entsearch-mcp = "entsearch.serve.server:main"
 entsearch-demo = "entsearch.serve.demo:main"
 orgbrain-search = "orgbrain.mcp_server:main"
 orgbrain-api = "orgbrain.api:main"
+orgbrain-runner = "orgbrain.runner:main"
 orgbrain-models = "orgbrain.models_service:main"
 orgbrain-index-redwood = "orgbrain.index_redwood:main"
 orgbrain-worker = "orgbrain.worker:main"
@@ -76,7 +79,7 @@ dev = [
     "bm25s",
     "tabulate>=0.10.0",
     "aiosqlite>=0.20",
-    "fakeredis>=2.26",
+    "fakeredis[lua]>=2.26",
 ]
 
 [build-system]

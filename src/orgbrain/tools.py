@@ -1,6 +1,7 @@
 from dataclasses import asdict
 
 from orgbrain.refs import ref
+from orgbrain.scope import Scope
 from orgbrain.search import SearchBackend
 from orgbrain.sources import SOURCE_HELP, Source
 
@@ -26,31 +27,32 @@ def _check(k: int, sources: list[str] | None) -> list[str] | None:
 
 
 def search_tool(backend: SearchBackend, query: str, sources: list[str] | None = None, k: int = 10,
-                offset: int = 0) -> dict:
+                offset: int = 0, *, scope: Scope) -> dict:
     sources = _check(k, sources)
     if not 0 <= offset <= MAX_DEPTH - k:
         raise ValueError(f"offset must be between 0 and {MAX_DEPTH} - k")
-    hits = backend.search(query, sources, k, offset)
+    hits = backend.search(query, sources, k, offset, scope=scope)
     return {"query": query, "sources": sources or "all", "offset": offset, "results": [asdict(h) for h in hits],
             "hint": HINT}
 
 
-def lookup_tool(backend: SearchBackend, phrase: str, sources: list[str] | None = None, k: int = 10) -> dict:
+def lookup_tool(backend: SearchBackend, phrase: str, sources: list[str] | None = None, k: int = 10, *, scope: Scope) -> dict:
     sources = _check(k, sources)
     if not phrase.strip():
         raise ValueError("phrase is empty")
-    hits = backend.lookup(phrase, sources, k)
+    hits = backend.lookup(phrase, sources, k, scope=scope)
     return {"phrase": phrase, "sources": sources or "all", "results": [asdict(h) for h in hits], "hint": HINT}
 
 
-def read_doc_tool(backend: SearchBackend, doc_id: str, offset: int = 0) -> dict:
-    doc = backend.read_doc(doc_id)
+def read_doc_tool(backend: SearchBackend, doc_id: str, offset: int = 0, *, scope: Scope) -> dict:
+    doc = backend.read_doc(doc_id, scope=scope)
     if doc is None:
         raise LookupError(f"unknown doc_id {doc_id!r}")
     if not 0 <= offset < max(len(doc.content), 1):
         raise ValueError(f"offset must be between 0 and {len(doc.content) - 1}")
     end = offset + DOC_CHARS
     return {"ref": ref(doc.doc_id), "doc_id": doc.doc_id, "source": doc.source, "title": doc.title,
+            "restricted": doc.restricted,
             "content": doc.content[offset:end], "offset": offset, "total_chars": len(doc.content),
             "next_offset": end if end < len(doc.content) else None}
 

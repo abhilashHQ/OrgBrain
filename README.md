@@ -28,7 +28,7 @@ A real answer takes about a minute on a laptop GPU.
 git clone https://github.com/abhilashHQ/OrgBrain.git orgbrain && cd orgbrain
 cp .env.example .env
 docker compose up -d
-docker compose run --rm api codex login --device-auth
+docker compose run --rm runner codex login --device-auth
 docker compose run --rm api orgbrain demo
 ```
 
@@ -49,7 +49,7 @@ checking the stack with `orgbrain status`, and what to do when something doesn't
   rejects it on the Memory page or with a Slack button. Approved notes are searchable by everyone and say where they
   came from.
 - **Connectors.** A folder of `.md`, `.txt`, `.pdf` and `.docx` files (`orgbrain connect folder`), uploads on the Sources
-  page, and live Slack sync. [docs/connectors.md](docs/connectors.md)
+  page, live Slack sync, and [Gmail and Google Drive](docs/google.md). [docs/connectors.md](docs/connectors.md)
 - **A Slack bot.** Mentions and DMs, a status message it edits while it searches, memory buttons, and replies in
   channels on its own when it has something to add, under an hourly budget. [docs/slack.md](docs/slack.md)
 - **An MCP server** with `search`, `lookup`, `read_doc`, `find_people` and `propose_memory`, so other agents can use the

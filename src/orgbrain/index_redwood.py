@@ -21,6 +21,7 @@ from entsearch.docstore import DocStore
 from orgbrain.bm25 import doc_vector, term_id
 from orgbrain.config import Settings
 from orgbrain.qdrant_store import CHUNKS, DOCS, chunk_point_id, doc_point_id, ensure_collections
+from orgbrain.scope import REDWOOD
 
 
 def write_bm25_stats(path: Path, doc_len: np.ndarray) -> dict:
@@ -56,7 +57,8 @@ def load_docs(client: QdrantClient, index: Path, batch: int) -> None:
                 idx, val = doc_vector(hashes[tf.indices[lo:hi]], tf.data[lo:hi], int(doc_len[r]), avgdl)
                 source, title, content = got[d]
                 yield models.PointStruct(id=doc_point_id(d), vector={"bm25": models.SparseVector(indices=idx, values=val)},
-                                         payload={"doc_id": d, "source": source, "title": title, "content": content})
+                                         payload={"doc_id": d, "source": source, "title": title, "content": content,
+                                                  "workspace_id": REDWOOD.workspace_id, "principals": list(REDWOOD.principals)})
 
     client.upload_points(DOCS, tqdm(points(), total=len(doc_ids), desc="documents"), batch_size=batch, max_retries=5)
 
@@ -72,7 +74,8 @@ def load_chunks(client: QdrantClient, index: Path, vectors: str, from_shard: int
         src = sources.reindex(meta["doc_id"]).to_numpy()
         client.upload_collection(
             CHUNKS, vectors={"dense": np.asarray(vecs, dtype=np.float32)},
-            payload=({"doc_id": d, "source": s, "chunk_idx": int(i)} for d, s, i in zip(meta["doc_id"], src, meta["chunk_idx"])),
+            payload=({"doc_id": d, "source": s, "chunk_idx": int(i), "workspace_id": REDWOOD.workspace_id,
+                      "principals": list(REDWOOD.principals)} for d, s, i in zip(meta["doc_id"], src, meta["chunk_idx"])),
             ids=(chunk_point_id(d, int(i)) for d, i in zip(meta["doc_id"], meta["chunk_idx"])),
             batch_size=batch, max_retries=5)
         print(f"shard {n}: {len(vecs):,} chunks", flush=True)

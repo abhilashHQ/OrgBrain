@@ -1,15 +1,17 @@
-export type SseEvent = { event: string; data: string }
+export type SseEvent = { event: string; data: string; id?: string }
 
 /** Parses a text/event-stream body. Handles \r\n, multi-line data, comments and chunks split anywhere. */
 export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<SseEvent> {
   const reader = body.getReader()
   const decoder = new TextDecoder()
   let buf = ""
+  let id: string | undefined
   let event = ""
   let data: string[] = []
   const take = (line: string): SseEvent | null => {
     if (line === "") {
-      const out = data.length ? { event: event || "message", data: data.join("\n") } : null
+      const out = data.length ? { event: event || "message", data: data.join("\n"), id } : null
+      id = undefined
       event = ""
       data = []
       return out
@@ -19,7 +21,8 @@ export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator
     const field = colon === -1 ? line : line.slice(0, colon)
     let value = colon === -1 ? "" : line.slice(colon + 1)
     if (value.startsWith(" ")) value = value.slice(1)
-    if (field === "event") event = value
+    if (field === "id") id = value
+    else if (field === "event") event = value
     else if (field === "data") data.push(value)
     return null
   }
@@ -39,6 +42,8 @@ export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator
       }
     }
     if (buf) take(buf)
+    // A truncated frame with a Redis id must be replayed from the previous complete frame.
+    if (id !== undefined) return
     const last = take("")
     if (last) yield last
   } finally {

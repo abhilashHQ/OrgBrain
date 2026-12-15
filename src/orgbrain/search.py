@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Protocol
 
 from orgbrain.refs import ref
+from orgbrain.scope import Scope
 
 
 @dataclass
@@ -13,6 +14,7 @@ class Hit:
     title: str
     snippet: str
     score: float | None
+    restricted: bool = False
 
 
 @dataclass
@@ -21,14 +23,15 @@ class Doc:
     source: str
     title: str
     content: str
+    restricted: bool = False
 
 
 class SearchBackend(Protocol):
-    def search(self, query: str, sources: list[str] | None, k: int, offset: int = 0) -> list[Hit]: ...
+    def search(self, query: str, sources: list[str] | None, k: int, offset: int = 0, *, scope: Scope) -> list[Hit]: ...
 
-    def lookup(self, phrase: str, sources: list[str] | None, k: int) -> list[Hit]: ...
+    def lookup(self, phrase: str, sources: list[str] | None, k: int, *, scope: Scope) -> list[Hit]: ...
 
-    def read_doc(self, doc_id: str) -> Doc | None: ...
+    def read_doc(self, doc_id: str, *, scope: Scope) -> Doc | None: ...
 
 
 class LocalSearch:
@@ -44,7 +47,9 @@ class LocalSearch:
         return cls(Pipeline(Config(data_dir=data_dir, router=False, rerank=True, rerank_depth=20, dense=dense,
                                    device=device, verify=False)))
 
-    def search(self, query: str, sources: list[str] | None, k: int, offset: int = 0) -> list[Hit]:
+    def search(self, query: str, sources: list[str] | None, k: int, offset: int = 0, *, scope: Scope) -> list[Hit]:
+        if not scope.sees_redwood:
+            return []
         res = self.pipeline.search(query, k=offset + k, sources=sources)
         return [
             Hit(ref(h.doc_id), h.doc_id, h.source, h.title, h.snippet,
@@ -52,9 +57,13 @@ class LocalSearch:
             for h in res.hits[offset:]
         ]
 
-    def lookup(self, phrase: str, sources: list[str] | None, k: int) -> list[Hit]:
+    def lookup(self, phrase: str, sources: list[str] | None, k: int, *, scope: Scope) -> list[Hit]:
+        if not scope.sees_redwood:
+            return []
         raise NotImplementedError("exact phrase lookup needs the qdrant backend")
 
-    def read_doc(self, doc_id: str) -> Doc | None:
+    def read_doc(self, doc_id: str, *, scope: Scope) -> Doc | None:
+        if not scope.sees_redwood:
+            return None
         d = self.pipeline.get_document(doc_id)
         return None if d is None else Doc(d["doc_id"], d["source"], d["title"], d["content"])

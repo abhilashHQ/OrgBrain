@@ -1,9 +1,11 @@
 """Stands in for `codex exec --json`: records argv and stdin, prints a real-shaped event stream."""
 import json
+import os
 import sys
 from pathlib import Path
 
-Path(sys.argv[1]).write_text(json.dumps({"argv": sys.argv[2:], "stdin": sys.stdin.read()}))
+Path(sys.argv[1]).write_text(json.dumps({"argv": sys.argv[2:], "stdin": sys.stdin.read(),
+                                        "token": os.environ["ORGBRAIN_RUN_TOKEN"]}))
 for line in [
     {"type": "thread.started", "thread_id": "thread-123"},
     {"type": "turn.started"},

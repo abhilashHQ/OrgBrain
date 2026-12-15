@@ -36,7 +36,13 @@ const DoneEvent = z.object({
 })
 export type DoneEvent = z.infer<typeof DoneEvent>
 
+const Run = z.object({ run_id: z.string(), conversation_id: z.string() })
+const ActiveRun = Run.extend({ question: z.string(), status: z.enum(["queued", "running"]) })
+
 const EVENTS = {
+  queued: z.object({ ahead: z.number() }),
+  started: z.object({}),
+  cancelled: z.object({}),
   step: StepEvent,
   message: z.object({ text: z.string() }),
   answer: AnswerEvent,
@@ -44,12 +50,9 @@ const EVENTS = {
   error: z.object({ message: z.string() }),
 } as const
 
-export type TurnEvent =
-  | { event: "step"; data: StepEvent }
-  | { event: "message"; data: { text: string } }
-  | { event: "answer"; data: AnswerEvent }
-  | { event: "done"; data: DoneEvent }
-  | { event: "error"; data: { message: string } }
+export type TurnEvent = {
+  [K in keyof typeof EVENTS]: { event: K; data: z.infer<(typeof EVENTS)[K]> }
+}[keyof typeof EVENTS]
 
 const Person = z.object({
   id: z.string(),
@@ -62,6 +65,28 @@ const Person = z.object({
   is_admin: z.boolean(),
 })
 export type Person = z.infer<typeof Person>
+
+const Role = z.enum(["admin", "member"])
+export type Role = z.infer<typeof Role>
+const User = z.object({ id: z.string(), name: z.string(), email: z.string() })
+const Workspace = z.object({ id: z.string(), name: z.string(), kind: z.enum(["team", "demo"]) })
+const Me = z.object({
+  user: User,
+  workspace: Workspace,
+  role: Role,
+  acting_as: Person.nullable(),
+  workspaces: z.array(Workspace.extend({ role: Role })),
+})
+export type Me = z.infer<typeof Me>
+const Member = User.extend({ role: Role })
+export type Member = z.infer<typeof Member>
+const Invite = z.object({ token_hash: z.string(), email: z.string(), role: Role, expires_at: z.string() })
+export type Invite = z.infer<typeof Invite>
+const Preview = z.object({ workspace: z.string(), email: z.string(), expired: z.boolean() })
+export type Preview = z.infer<typeof Preview>
+const Token = z.object({ id: z.string(), name: z.string(), created_at: z.string(), last_used_at: z.string().nullable() })
+export type Token = z.infer<typeof Token>
+const Ok = z.object({ ok: z.literal(true) })
 
 const Memory = z.object({
   id: z.number(),
@@ -107,6 +132,52 @@ const SourcesOverview = z.object({
 })
 export type SourcesOverview = z.infer<typeof SourcesOverview>
 
+const ConnectionScope = z.enum(["workspace", "personal"])
+export type ConnectionScope = z.infer<typeof ConnectionScope>
+const ConnectorKind = z.object({
+  kind: z.string(),
+  auth: z.enum(["oauth_web", "oauth_loopback", "device_code", "token"]),
+  configured: z.boolean(),
+  reason: z.string().nullish(),
+  scopes: z.array(ConnectionScope),
+  fields: z.array(z.object({ name: z.string(), label: z.string(), secret: z.boolean(), help: z.string() })),
+})
+export type ConnectorKind = z.infer<typeof ConnectorKind>
+
+const Connection = z.object({
+  id: z.string(),
+  kind: z.string(),
+  scope: ConnectionScope,
+  account_label: z.string(),
+  status: z.enum(["active", "needs_auth", "paused", "error"]),
+  docs_count: z.number(),
+  skipped_unsupported: z.number().optional(),
+  last_error: z.string().nullish(),
+  lanes: z.record(z.string(), z.object({ last_ok_at: z.string().nullish() })),
+})
+export type Connection = z.infer<typeof Connection>
+const VendorURL = z.url({ protocol: /^https?$/ })
+const Device = z.object({
+  type: z.literal("device"),
+  flow_id: z.string(),
+  user_code: z.string(),
+  verification_uri: VendorURL,
+  expires_in: z.number().positive(),
+  interval: z.number().positive(),
+})
+export type Device = z.infer<typeof Device>
+const ConnectResult = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("redirect"), url: VendorURL }),
+  Device,
+  z.object({ type: z.literal("connected"), connection: Connection }),
+])
+const Flow = z.object({
+  status: z.enum(["pending", "connected", "failed", "expired"]),
+  error: z.string().optional(),
+  connection: Connection.optional(),
+})
+export type Flow = z.infer<typeof Flow>
+
 const SyncReport = z.object({
   saved: z.array(z.string()).optional(),
   added: z.number(),
@@ -141,7 +212,6 @@ export class OrgbrainError extends Error {
 export type AskBody = {
   message: string
   conversation_id?: string | null
-  user_id?: string | null
   rerun?: boolean
   cache?: boolean
 }
@@ -151,6 +221,7 @@ async function errorMessage(res: Response): Promise<string> {
   try {
     const body = await res.json()
     if (typeof body?.error === "string") return body.error
+    if (typeof body?.detail === "string") return body.detail
     if (Array.isArray(body?.detail) && typeof body.detail[0]?.msg === "string") return body.detail[0].msg
   } catch {}
   return res.statusText || `http ${res.status}`
@@ -179,59 +250,112 @@ export function createOrgbrain(opts: { base?: string; fetch?: typeof fetch } = {
     return str ? `?${str}` : ""
   }
 
-  return {
-    /** Streams one turn. Throws OrgbrainError before streaming (409 "busy" while someone else is being answered). */
-    async ask(body: AskBody, onEvent: (e: TurnEvent) => void, signal?: AbortSignal): Promise<AskOutcome> {
-      let res: Response
+  async function follow(runId: string, onEvent: (e: TurnEvent) => void, signal?: AbortSignal): Promise<AskOutcome> {
+    let cursor: string | undefined
+    let retries = 0
+    let resumable = true
+    while (!signal?.aborted) {
       try {
-        res = await f(`${base}/api/ask`, {
-          method: "POST",
-          headers: { "content-type": "application/json", accept: "text/event-stream" },
-          body: JSON.stringify(body),
-          signal,
-        })
-      } catch (e) {
-        if (isAbort(e) || signal?.aborted) return "aborted"
-        throw new OrgbrainError(0, e instanceof Error ? e.message : String(e))
-      }
-      if (res.status === 409) throw new OrgbrainError(409, "busy")
-      if (!res.ok || !res.body) throw new OrgbrainError(res.status, await errorMessage(res))
-      try {
-        for await (const raw of readSse(res.body)) {
-          const schema = EVENTS[raw.event as keyof typeof EVENTS]
-          if (!schema) continue
-          const parsed = schema.safeParse(JSON.parse(raw.data))
-          if (!parsed.success) {
-            onEvent({ event: "error", data: { message: `unexpected ${raw.event} event from the api` } })
-            return "error"
+        const headers = new Headers({ accept: "text/event-stream" })
+        if (cursor) headers.set("Last-Event-ID", cursor)
+        const res = await f(`${base}/api/runs/${encodeURIComponent(runId)}/events`, { headers, signal })
+        if (!res.ok && res.status < 500) throw new OrgbrainError(res.status, await errorMessage(res))
+        if (res.ok && res.body) {
+          for await (const raw of readSse(res.body)) {
+            if (signal?.aborted) return "aborted"
+            const schema = EVENTS[raw.event as keyof typeof EVENTS]
+            if (!schema) continue
+            const parsed = schema.safeParse(JSON.parse(raw.data))
+            if (!parsed.success) {
+              onEvent({ event: "error", data: { message: `unexpected ${raw.event} event from the api` } })
+              return "error"
+            }
+            onEvent({ event: raw.event, data: parsed.data } as TurnEvent)
+            if (raw.event === "done" || raw.event === "error") return raw.event
+            if (raw.event === "cancelled") return "aborted"
+            resumable = !!raw.id
+            cursor = raw.id
+            retries = 0
           }
-          onEvent({ event: raw.event, data: parsed.data } as TurnEvent)
-          if (raw.event === "done") return "done"
-          if (raw.event === "error") return "error"
         }
       } catch (e) {
         if (isAbort(e) || signal?.aborted) return "aborted"
-        return "dropped"
+        if (e instanceof OrgbrainError) throw e
       }
-      return signal?.aborted ? "aborted" : "dropped"
+      if (!resumable || retries >= 3) return "dropped"
+      await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** retries++))
+    }
+    return "aborted"
+  }
+
+  return {
+    follow,
+    activeRuns: () => call(z.array(ActiveRun), "/api/runs?status=active"),
+    cancel: (id: string) => call(Ok, `/api/runs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+    async ask(body: AskBody, onEvent: (e: TurnEvent) => void, signal?: AbortSignal,
+              onAccepted?: (runId: string) => void): Promise<AskOutcome> {
+      try {
+        const run = await call(Run, "/api/ask", { ...send("POST", body), signal })
+        onAccepted?.(run.run_id)
+        return follow(run.run_id, onEvent, signal)
+      } catch (e) {
+        if (isAbort(e) || signal?.aborted) return "aborted"
+        if (e instanceof OrgbrainError) throw e
+        throw new OrgbrainError(0, e instanceof Error ? e.message : String(e))
+      }
     },
-    conversations: (userId: string) =>
-      call(z.array(ConversationRow), `/api/conversations${query({ user_id: userId })}`),
+    authState: () => call(z.object({ needs_setup: z.boolean() }), "/api/auth/state"),
+    setup: (data: { workspace_name: string; name: string; email: string; password: string }) =>
+      call(Ok, "/api/auth/setup", send("POST", data)),
+    login: (email: string, password: string) => call(Ok, "/api/auth/login", send("POST", { email, password })),
+    logout: () => call(Ok, "/api/auth/logout", { method: "POST" }),
+    preview: (token: string) => call(Preview, `/api/invites/${encodeURIComponent(token)}`),
+    accept: (token: string, name: string, password: string) =>
+      call(Ok, `/api/invites/${encodeURIComponent(token)}/accept`, send("POST", { name, password })),
+    me: () => call(Me, "/api/me", { cache: "no-store" }),
+    switchWorkspace: (workspace_id: string) => call(Ok, "/api/me/workspace", send("POST", { workspace_id })),
+    actAs: (person_id: string | null) => call(Ok, "/api/me/acting-as", send("POST", { person_id })),
+    members: () => call(z.array(Member), "/api/members"),
+    setRole: (id: string, role: Role) => call(Ok, `/api/members/${encodeURIComponent(id)}`, send("PATCH", { role })),
+    removeMember: (id: string) => call(Ok, `/api/members/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    invites: () => call(z.array(Invite), "/api/invites"),
+    invite: (email: string, role: Role) => call(z.object({ url: z.string() }), "/api/invites", send("POST", { email, role })),
+    revokeInvite: (hash: string) => call(Ok, `/api/invites/${encodeURIComponent(hash)}`, { method: "DELETE" }),
+    tokens: () => call(z.array(Token), "/api/tokens"),
+    createToken: (name: string) => call(z.object({ token: z.string() }), "/api/tokens", send("POST", { name })),
+    revokeToken: (id: string) => call(Ok, `/api/tokens/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    conversations: () => call(z.array(ConversationRow), "/api/conversations"),
     conversation: (id: string) => call(Conversation, `/api/conversations/${encodeURIComponent(id)}`),
     document: (docId: string) =>
       call(Doc, `/api/documents/${docId.split("/").map(encodeURIComponent).join("/")}`),
     people: (q: string, k = 20) => call(z.array(Person), `/api/people${query({ q, k })}`),
     person: (id: string) => call(Person, `/api/people/${encodeURIComponent(id)}`),
     memories: (status?: string) => call(z.array(Memory), `/api/memories${query({ status })}`),
-    propose: (text: string, userId: string, conversationId?: string | null) =>
+    propose: (text: string, conversationId?: string | null) =>
       call(
         z.object({ id: z.number() }),
         "/api/memories",
-        send("POST", { text, user_id: userId, conversation_id: conversationId ?? null }),
+        send("POST", { text, conversation_id: conversationId ?? null }),
       ),
-    decide: (id: number, action: "approve" | "reject" | "forget", userId: string) =>
-      call(Memory, `/api/memories/${id}/${action}`, send("POST", { user_id: userId })),
+    decide: (id: number, action: "approve" | "reject" | "forget") =>
+      call(Memory, `/api/memories/${id}/${action}`, { method: "POST" }),
     sources: () => call(SourcesOverview, "/api/sources"),
+    connectorKinds: () => call(z.array(ConnectorKind), "/api/connectors/kinds"),
+    connections: () => call(z.array(Connection), "/api/connections", { cache: "no-store" }),
+    repoOptions: (id: string) =>
+      call(z.object({ repos: z.array(z.string()), selected: z.array(z.string()) }),
+        `/api/connections/${encodeURIComponent(id)}/options`, { cache: "no-store" }),
+    saveRepos: (id: string, repos: string[]) =>
+      call(Ok, `/api/connections/${encodeURIComponent(id)}/config`, send("PUT", { repos })),
+    connect: (kind: string, scope: ConnectionScope, fields?: Record<string, string>) =>
+      call(ConnectResult, "/api/connections", send("POST", { kind, scope, fields })),
+    connectionFlow: (id: string, signal?: AbortSignal) =>
+      call(Flow, `/api/connections/flows/${encodeURIComponent(id)}`, { cache: "no-store", signal }),
+    reconnect: (id: string, fields?: Record<string, string>) =>
+      call(ConnectResult, `/api/connections/${encodeURIComponent(id)}/reconnect`, send("POST", { fields })),
+    connectionAction: (id: string, action: "sync" | "pause" | "resume") =>
+      call(Ok, `/api/connections/${encodeURIComponent(id)}/${action}`, { method: "POST" }),
+    disconnect: (id: string) => call(Ok, `/api/connections/${encodeURIComponent(id)}`, { method: "DELETE" }),
     upload(files: File[]) {
       const form = new FormData()
       for (const file of files) form.append("files", file, file.name)

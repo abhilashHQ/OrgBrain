@@ -11,9 +11,12 @@ from pathlib import Path
 import httpx
 import zstandard
 from huggingface_hub import snapshot_download
+from qdrant_client import QdrantClient, models
 
 from orgbrain.config import Settings
 from orgbrain.fts import ensure_live
+from orgbrain.qdrant_store import CHUNKS, DOCS, ON_DISK_PATCHES, ensure_scope_indexes
+from orgbrain.scope import REDWOOD
 
 MANIFEST = "manifest.json"
 DEFAULT_REPO = "abhilash242299/orgbrain-redwood-index"
@@ -106,6 +109,35 @@ def collection_points(qdrant_url: str, collection: str) -> int | None:
     return r.json()["result"].get("points_count") or 0
 
 
+def demo_scope(qdrant_url: str, collections=(DOCS, CHUNKS), batch: int = 4096) -> None:
+    missing_workspace = models.IsEmptyCondition(is_empty=models.PayloadField(key="workspace_id"))
+    missing_principals = models.IsEmptyCondition(is_empty=models.PayloadField(key="principals"))
+    # Never assign a team point to Redwood or widen an existing private ACL.
+    missing = models.Filter(should=[
+        models.Filter(must=[missing_workspace, missing_principals]),
+        models.Filter(must=[missing_principals, models.FieldCondition(
+            key="workspace_id", match=models.MatchValue(value=REDWOOD.workspace_id))]),
+        models.Filter(must=[missing_workspace, models.FieldCondition(
+            key="principals", match=models.MatchValue(value=REDWOOD.principals[0]))]),
+    ])
+    payload = {"workspace_id": REDWOOD.workspace_id, "principals": list(REDWOOD.principals)}
+    client = QdrantClient(url=qdrant_url, timeout=300)
+    try:
+        for collection in collections:
+            offset = None
+            while True:
+                points, offset = client.scroll(collection, scroll_filter=missing, limit=batch, offset=offset,
+                                               with_payload=False, with_vectors=False)
+                if points:
+                    ids = models.HasIdCondition(has_id=[p.id for p in points])
+                    client.set_payload(collection, payload, points=models.Filter(must=[missing, ids]), wait=True)
+                if offset is None:
+                    break
+            ensure_scope_indexes(client, collection)
+    finally:
+        client.close()
+
+
 def upload_snapshot(qdrant_url: str, collection: str, path: Path) -> None:
     """Qdrant runs in a container that can't see this machine's files, so the snapshot goes up over HTTP."""
     f = _Progress(path, f"qdrant {collection}")
@@ -115,6 +147,9 @@ def upload_snapshot(qdrant_url: str, collection: str, path: Path) -> None:
         r.raise_for_status()
     finally:
         f.close()
+    if patch := ON_DISK_PATCHES.get(collection):
+        httpx.patch(f"{qdrant_url}/collections/{collection}", json=patch, timeout=60).raise_for_status()
+    demo_scope(qdrant_url, (collection,))
 
 
 def _decompress(src: Path, dest: Path) -> None:

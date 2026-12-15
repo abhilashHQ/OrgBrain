@@ -6,7 +6,8 @@ export type TurnState = {
   steps: StepLine[]
   draft: string
   answer: AnswerEvent | null
-  status: "running" | "done" | "error" | "busy" | "aborted" | "dropped"
+  ahead?: number
+  status: "running" | "done" | "error" | "aborted" | "dropped"
   error?: string
   seconds?: number
   fromCache?: boolean
@@ -23,6 +24,12 @@ export function turnReducer(s: TurnState, a: TurnAction): TurnState {
   if (a.type === "fail") return { ...s, status: a.status, error: a.error }
   const e = a.event
   switch (e.event) {
+    case "queued":
+      return { ...s, ahead: e.data.ahead }
+    case "started":
+      return { ...s, ahead: undefined }
+    case "cancelled":
+      return { ...s, status: "aborted" }
     case "step": {
       const step = e.data
       if (step.kind === "tool_call") {
