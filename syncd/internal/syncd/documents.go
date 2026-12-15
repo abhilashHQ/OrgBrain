@@ -179,7 +179,7 @@ func (e *engine) commitPage(ctx context.Context, job lease, changes page, next C
 			}
 		}
 		if next.sweep != nil {
-			if err := next.sweep.prepare(ctx, tx, job, &changes); err != nil {
+			if err := next.sweep.prepare(ctx, tx, job); err != nil {
 				return err
 			}
 		}

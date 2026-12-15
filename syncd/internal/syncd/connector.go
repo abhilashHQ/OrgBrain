@@ -80,6 +80,7 @@ type Cursor struct {
 	sweep        *sweepPage
 	refresh      func(context.Context) (json.RawMessage, error)
 	stored       func(context.Context, []string) (map[string]time.Time, error)
+	missing      func(context.Context, time.Time, []string) ([]string, error)
 }
 
 type Connector interface {

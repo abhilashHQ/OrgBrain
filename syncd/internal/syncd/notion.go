@@ -25,6 +25,7 @@ type notionPosition struct {
 	Trash   bool      `json:"trash,omitempty"`
 	Started time.Time `json:"started,omitzero"`
 	Seen    []string  `json:"seen,omitempty"`
+	Verify  []string  `json:"verify,omitempty"`
 }
 
 type notionText struct {
@@ -188,6 +189,14 @@ func (n notionConnector) Sync(ctx context.Context, raw json.RawMessage, cursor C
 	if !history && state.Since.IsZero() {
 		state.Since = now
 	}
+	if len(state.Verify) > 0 {
+		if err := verifyMissing(ctx, &state.Verify, emit, api.gone); err != nil {
+			return cursor, err
+		}
+		cursor.Done = len(state.Verify) == 0
+		cursor.Position, err = json.Marshal(state)
+		return cursor, err
+	}
 	if history && state.Started.IsZero() {
 		state.Started = now
 	}
@@ -257,15 +266,19 @@ func (n notionConnector) Sync(ctx context.Context, raw json.RawMessage, cursor C
 		}
 	}
 	state.Next = result.NextCursor
-	sweep := &sweepPage{}
-	cursor.sweep, cursor.More = sweep, false
+	cursor.sweep, cursor.More = &sweepPage{}, false
 	switch {
 	case !finished:
 		cursor.More = true
 	case history:
-		sweep.done, sweep.started, sweep.seen = true, state.Started, state.Seen
-		state = notionPosition{}
-		cursor.Done = true
+		var missing []string
+		if cursor.missing != nil {
+			if missing, err = cursor.missing(ctx, state.Started, state.Seen); err != nil {
+				return cursor, err
+			}
+		}
+		state = notionPosition{Verify: missing}
+		cursor.Done = len(missing) == 0
 	case !state.Trash:
 		// Search leaves trashed pages out unless asked for them.
 		state.Trash, state.Next = true, ""
@@ -280,6 +293,16 @@ func (n notionConnector) Sync(ctx context.Context, raw json.RawMessage, cursor C
 	cursor.More = cursor.More && !history
 	cursor.Position, err = json.Marshal(state)
 	return cursor, err
+}
+
+// Notion answers 404 for a page that was deleted or is no longer shared with the integration.
+func (api *notionAPI) gone(ctx context.Context, id string) (bool, error) {
+	var item notionPage
+	err := api.request(ctx, http.MethodGet, "/v1/pages/"+url.PathEscape(id), nil, &item)
+	if githubStatus(err, http.StatusNotFound) {
+		return true, nil
+	}
+	return item.gone(), err
 }
 
 func (api *notionAPI) document(ctx context.Context, item notionPage) (RawDoc, error) {

@@ -3,7 +3,9 @@ package syncd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -22,7 +24,7 @@ var linearEntities = []linearEntity{
     labels(first: 20) { nodes { name } } comments(first: 20) { ` + linearThreadFields + ` }`},
 	{name: "projects", single: "project", prefix: "project:", filter: "ProjectFilter", fields: `id name url description content
     updatedAt archivedAt trashed status { name } lead { name } creator { name } projectUpdates(first: 20) { ` + linearThreadFields + ` }`},
-	{name: "documents", prefix: "document:", filter: "DocumentFilter", fields: `id title content url updatedAt archivedAt trashed creator { name }`},
+	{name: "documents", single: "document", prefix: "document:", filter: "DocumentFilter", fields: `id title content url updatedAt archivedAt trashed creator { name }`},
 }
 
 type linearPosition struct {
@@ -32,6 +34,7 @@ type linearPosition struct {
 	Newest  time.Time            `json:"newest,omitzero"`
 	Started time.Time            `json:"started,omitzero"`
 	Seen    []string             `json:"seen,omitempty"`
+	Verify  []string             `json:"verify,omitempty"`
 }
 
 type linearName struct{ Name string }
@@ -82,6 +85,14 @@ func (l linearConnector) Sync(ctx context.Context, raw json.RawMessage, cursor C
 	}
 	if state.Entity < 0 || state.Entity >= len(linearEntities) {
 		state.Entity = 0
+	}
+	if len(state.Verify) > 0 {
+		if err := verifyMissing(ctx, &state.Verify, emit, api.gone); err != nil {
+			return cursor, err
+		}
+		cursor.Done = len(state.Verify) == 0
+		cursor.Position, err = json.Marshal(state)
+		return cursor, err
 	}
 	history := cursor.Lane == backfill
 	now := time.Now().UTC()
@@ -141,8 +152,7 @@ func (l linearConnector) Sync(ctx context.Context, raw json.RawMessage, cursor C
 			return cursor, err
 		}
 	}
-	sweep := &sweepPage{}
-	cursor.sweep, cursor.More = sweep, true
+	cursor.sweep, cursor.More = &sweepPage{}, true
 	if list.PageInfo.HasNextPage {
 		state.After = list.PageInfo.EndCursor
 	} else {
@@ -155,15 +165,44 @@ func (l linearConnector) Sync(ctx context.Context, raw json.RawMessage, cursor C
 			state.Entity = 0
 			cursor.More = false
 			if history {
-				sweep.done, sweep.started, sweep.seen = true, state.Started, state.Seen
-				state = linearPosition{}
-				cursor.Done = true
+				var missing []string
+				if cursor.missing != nil {
+					if missing, err = cursor.missing(ctx, state.Started, state.Seen); err != nil {
+						return cursor, err
+					}
+				}
+				state = linearPosition{Verify: missing}
+				cursor.Done = len(missing) == 0
 			}
 		}
 	}
 	cursor.More = cursor.More && !history
 	cursor.Position, err = json.Marshal(state)
 	return cursor, err
+}
+
+func (api *linearAPI) gone(ctx context.Context, id string) (bool, error) {
+	for _, entity := range linearEntities {
+		node, ok := strings.CutPrefix(id, entity.prefix)
+		if !ok {
+			continue
+		}
+		single := entity.single
+		query := fmt.Sprintf(`query($id: String!) { %s(id: $id) { id archivedAt trashed } }`, single)
+		var result map[string]*linearNode
+		err := api.query(ctx, query, map[string]any{"id": node}, &result)
+		if errors.Is(err, errLinearNotFound) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if found := result[single]; found != nil {
+			return found.ArchivedAt != nil || found.Trashed, nil
+		}
+		return false, &VendorError{Status: http.StatusBadRequest, Reason: "empty " + single + " response"}
+	}
+	return false, &VendorError{Status: http.StatusBadRequest, Reason: "unknown external id"}
 }
 
 // rest pages a nested connection past what the list query returned.

@@ -1,6 +1,7 @@
 package syncd
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -116,7 +117,12 @@ func TestLinearBackfill(t *testing.T) {
 		}
 	})
 	var all page
+	var seen []string
 	cursor := Cursor{Lane: backfill}
+	cursor.missing = func(_ context.Context, _ time.Time, ids []string) ([]string, error) {
+		seen = ids
+		return nil, nil
+	}
 	for range 4 {
 		var changes page
 		changes, cursor = linearFetch(t, l, cursor)
@@ -143,8 +149,8 @@ func TestLinearBackfill(t *testing.T) {
 	if document := all[4].doc; document.ExternalID != "document:d1" || document.Title != "RFC" || document.Body != "# Design" || document.Author != "Bo" {
 		t.Fatalf("%+v", document)
 	}
-	if !cursor.sweep.done || !slices.Equal(cursor.sweep.seen, []string{"issue:i1", "project:p1", "document:d1"}) || string(cursor.Position) != "{}" {
-		t.Fatal(cursor.sweep, string(cursor.Position))
+	if !slices.Equal(seen, []string{"issue:i1", "project:p1", "document:d1"}) || string(cursor.Position) != "{}" {
+		t.Fatal(seen, string(cursor.Position))
 	}
 }
 
@@ -238,5 +244,51 @@ func TestLinearLimits(t *testing.T) {
 	mode = "invalid"
 	if _, err := l.Validate(t.Context(), linearKey); !errors.As(err, &vendor) || vendor.Status != 400 || vendor.Reason != "GRAPHQL_VALIDATION_FAILED" {
 		t.Fatal(err)
+	}
+}
+
+func TestLinearVerifyMissing(t *testing.T) {
+	l := testLinear(t, func(w http.ResponseWriter, r linearRequest) {
+		single := strings.Fields(strings.TrimPrefix(r.Query, "query($id: String!) { "))[0]
+		single = strings.TrimSuffix(single, "(id:")
+		switch r.Variables["id"] {
+		case "live":
+			fmt.Fprintf(w, `{"data":{"%s":{"id":"live","archivedAt":null,"trashed":null}}}`, single)
+		case "archived":
+			fmt.Fprintf(w, `{"data":{"%s":{"id":"archived","archivedAt":"2026-01-01T00:00:00Z"}}}`, single)
+		case "trashed":
+			fmt.Fprintf(w, `{"data":{"%s":{"id":"trashed","trashed":true}}}`, single)
+		case "deleted":
+			fmt.Fprint(w, `{"data":null,"errors":[{"message":"Entity not found: Issue","extensions":{"code":"INPUT_ERROR","type":"invalid input"}}]}`)
+		case "invalid":
+			w.WriteHeader(400)
+			fmt.Fprint(w, `{"errors":[{"message":"Argument Validation Error","extensions":{"code":"INPUT_ERROR"}}]}`)
+		case "down":
+			w.WriteHeader(503)
+		default:
+			t.Error(r.Query, r.Variables)
+		}
+		if !strings.Contains(r.Query, "id archivedAt trashed") || !slices.Contains([]string{"issue", "project", "document"}, single) {
+			t.Error(r.Query)
+		}
+	})
+	position, _ := json.Marshal(linearPosition{Verify: []string{"issue:live", "project:archived", "document:trashed", "issue:deleted", "issue:invalid", "document:live"}})
+	changes, next := linearFetch(t, l, Cursor{Lane: backfill, Position: position})
+	var deleted, failed []string
+	for _, change := range changes {
+		if change.deleted {
+			deleted = append(deleted, change.doc.ExternalID)
+		} else if change.doc.Err != nil {
+			failed = append(failed, change.doc.ExternalID)
+		}
+	}
+	if !next.Done || string(next.Position) != "{}" || !slices.Equal(deleted, []string{"project:archived", "document:trashed", "issue:deleted"}) ||
+		!slices.Equal(failed, []string{"issue:invalid"}) || len(changes) != 4 {
+		t.Fatal(changes, string(next.Position))
+	}
+	position, _ = json.Marshal(linearPosition{Verify: []string{"issue:deleted", "issue:down"}})
+	var outage page
+	if _, err := l.Sync(t.Context(), linearKey, Cursor{Lane: backfill, Position: position}, &outage); err == nil || len(outage) != 1 {
+		t.Fatal(err, outage)
 	}
 }

@@ -146,11 +146,19 @@ func TestNotionBackfill(t *testing.T) {
 		}
 	})
 	cursor := Cursor{Lane: backfill}
+	var seen []string
+	cursor.missing = func(_ context.Context, started time.Time, ids []string) ([]string, error) {
+		if time.Since(started) > time.Minute {
+			t.Error(started)
+		}
+		seen = ids
+		return nil, nil
+	}
 	cursor.stored = func(_ context.Context, ids []string) (map[string]time.Time, error) {
 		return map[string]time.Time{"same": time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC), "row": time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)}, nil
 	}
 	changes, next := notionFetch(t, n, cursor)
-	if len(changes) != 1 || next.Done || next.sweep == nil || next.sweep.done {
+	if len(changes) != 1 || next.Done || next.sweep == nil || seen != nil {
 		t.Fatal(changes, next)
 	}
 	doc := changes[0].doc
@@ -162,7 +170,7 @@ func TestNotionBackfill(t *testing.T) {
 	}
 	next.stored = cursor.stored
 	changes, next = notionFetch(t, n, next)
-	if len(changes) != 1 || changes[0].doc.Err == nil || !next.Done || !next.sweep.done || !slices.Equal(next.sweep.seen, []string{"row", "same", "gone"}) ||
+	if len(changes) != 1 || changes[0].doc.Err == nil || !next.Done || !slices.Equal(seen, []string{"row", "same", "gone"}) ||
 		string(next.Position) != "{}" || !slices.Equal(searches, []string{"", "c2"}) {
 		t.Fatal(changes, next, searches)
 	}
@@ -262,5 +270,78 @@ func TestNotionErrors(t *testing.T) {
 	status = 529
 	if _, err := n.Validate(t.Context(), notionToken); !errors.As(err, &vendor) || vendor.Status != 429 || vendor.RetryAfter != time.Minute {
 		t.Fatal(err)
+	}
+}
+
+func TestNotionVerifyMissing(t *testing.T) {
+	var fetched []string
+	n := testNotion(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/search":
+			fmt.Fprintf(w, `{"results":[%s],"has_more":false}`, notionPageJSON("listed", "2026-01-01T00:00:00.000Z", ""))
+			return
+		case "/v1/blocks/listed/children":
+			fmt.Fprint(w, `{"results":[],"has_more":false}`)
+			return
+		}
+		id := strings.TrimPrefix(r.URL.Path, "/v1/pages/")
+		fetched = append(fetched, id)
+		switch id {
+		case "live":
+			fmt.Fprint(w, notionPageJSON("live", "2026-01-01T00:00:00.000Z", ""))
+		case "trashed":
+			fmt.Fprint(w, strings.Replace(notionPageJSON("trashed", "2026-01-01T00:00:00.000Z", ""), `"in_trash":false`, `"in_trash":true`, 1))
+		case "archived":
+			fmt.Fprint(w, `{"object":"page","id":"archived","archived":true}`)
+		case "unshared":
+			w.WriteHeader(404)
+			fmt.Fprint(w, `{"object":"error","status":404,"code":"object_not_found"}`)
+		case "forbidden":
+			w.WriteHeader(403)
+			fmt.Fprint(w, `{"object":"error","status":403,"code":"restricted_resource"}`)
+		case "flaky":
+			w.WriteHeader(502)
+		default:
+			t.Error(r.URL)
+		}
+	})
+	missing := []string{"live", "trashed", "archived", "unshared", "forbidden"}
+	cursor := Cursor{Lane: backfill}
+	cursor.missing = func(context.Context, time.Time, []string) ([]string, error) { return missing, nil }
+	changes, next := notionFetch(t, n, cursor)
+	if len(changes) != 1 || next.Done || len(fetched) != 0 {
+		t.Fatal(changes, next, fetched)
+	}
+	changes, next = notionFetch(t, n, next)
+	var deleted, failed []string
+	for _, change := range changes {
+		if change.deleted {
+			deleted = append(deleted, change.doc.ExternalID)
+		} else if change.doc.Err != nil {
+			failed = append(failed, change.doc.ExternalID)
+		}
+	}
+	if !next.Done || string(next.Position) != "{}" || !slices.Equal(deleted, []string{"trashed", "archived", "unshared"}) ||
+		!slices.Equal(failed, []string{"forbidden"}) || len(changes) != 4 {
+		t.Fatal(changes, string(next.Position))
+	}
+	// An outage fails the page, so none of its deletes commit and the batch is checked again.
+	position, _ := json.Marshal(notionPosition{Verify: []string{"unshared", "flaky", "live"}})
+	var changes2 page
+	if _, err := n.Sync(t.Context(), notionToken, Cursor{Lane: backfill, Position: position}, &changes2); err == nil {
+		t.Fatal("outage verified")
+	}
+	if len(changes2) != 1 || !changes2[0].deleted {
+		t.Fatal(changes2)
+	}
+	// More than one batch keeps the rest for the next page.
+	pending := make([]string, verifyBatch+1)
+	checked := 0
+	err := verifyMissing(t.Context(), &pending, &page{}, func(context.Context, string) (bool, error) {
+		checked++
+		return false, nil
+	})
+	if err != nil || checked != verifyBatch || len(pending) != 1 {
+		t.Fatal(err, checked, pending)
 	}
 }

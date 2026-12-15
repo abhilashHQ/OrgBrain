@@ -16,4 +16,4 @@ On the Linear card choose **connect** and paste the key. The account label is th
 
 Orgbrain imports issues (state, priority, labels, assignee, project and team, then the description and comments in order), projects (status, lead, description, content and project updates) and documents. Every workspace member can search them; Linear permissions are not checked per reader.
 
-It checks for updates every five minutes. Archived or trashed items are removed, and a weekly relisting removes anything deleted outright. Linear allows a key about 2,500 requests and 3,000,000 complexity points an hour, shared by every key of the same user; syncd pauses until the window resets when either runs out. For a revoked key, choose **reconnect**.
+It checks for updates every five minutes. Archived or trashed items are removed, and a weekly relisting asks Linear about anything it no longer lists and removes what was deleted outright. Linear allows a key about 2,500 requests and 3,000,000 complexity points an hour, shared by every key of the same user; syncd pauses until the window resets when either runs out. For a revoked key, choose **reconnect**.

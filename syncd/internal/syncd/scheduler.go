@@ -135,8 +135,11 @@ func (e *engine) fetch(ctx context.Context, job lease, changes *page) (Cursor, e
 			}
 		}
 	}
-	if job.kind == "notion" && job.lane == backfill {
-		cursor.stored = e.storedTimes(job)
+	if (job.kind == "notion" || job.kind == "linear") && job.lane == backfill {
+		cursor.missing = e.missingDocs(job)
+		if job.kind == "notion" {
+			cursor.stored = e.storedTimes(job)
+		}
 	}
 	if isGoogle(job.kind) {
 		cursor.account, cursor.personal = job.account, job.user != nil

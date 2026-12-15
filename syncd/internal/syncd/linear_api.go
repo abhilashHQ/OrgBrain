@@ -30,6 +30,7 @@ type linearAPI struct {
 }
 
 var errLinearResponse = errors.New("invalid Linear response")
+var errLinearNotFound = errors.New("Linear entity not found")
 
 func (l linearConnector) client(raw json.RawMessage) (*linearAPI, error) {
 	var credentials struct {
@@ -113,8 +114,9 @@ func (api *linearAPI) query(ctx context.Context, query string, variables map[str
 		}
 	}
 	decoded := json.NewDecoder(io.LimitReader(response.Body, 64<<20)).Decode(&body) == nil
-	code := ""
+	code, notFound := "", false
 	for _, failure := range body.Errors {
+		notFound = notFound || strings.HasPrefix(failure.Message, "Entity not found")
 		switch failure.Extensions.Code {
 		case "AUTHENTICATION_ERROR":
 			return ErrAuth
@@ -138,6 +140,9 @@ func (api *linearAPI) query(ctx context.Context, query string, variables map[str
 		if err := api.limiter.Pause(ctx, api.key, delay); err != nil {
 			return err
 		}
+	}
+	if notFound && status != http.StatusTooManyRequests && status < 500 {
+		return errLinearNotFound
 	}
 	if status != http.StatusOK || len(body.Errors) > 0 {
 		if status == http.StatusOK {
