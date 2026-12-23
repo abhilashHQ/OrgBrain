@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { isNew, relativeTime } from "@/lib/format"
+import { dayGroup, plural, relativeTime, sentence } from "@/lib/format"
 
 const NOW = Date.parse("2026-11-27T12:00:00Z")
 const ago = (s: number) => new Date(NOW - s * 1000).toISOString()
@@ -22,10 +22,25 @@ describe("relativeTime", () => {
   })
 })
 
-describe("isNew", () => {
-  it("is true under 24 hours", () => {
-    expect(isNew(ago(23 * 3600), NOW)).toBe(true)
-    expect(isNew(ago(25 * 3600), NOW)).toBe(false)
-    expect(isNew(null, NOW)).toBe(false)
+describe("dayGroup", () => {
+  const now = new Date(2026, 10, 27, 9).getTime()
+  const at = (day: number, hour: number) => new Date(2026, 10, day, hour).toISOString()
+
+  it("groups by calendar day, not by 24 hours", () => {
+    expect(dayGroup(at(27, 0), now)).toBe("Today")
+    expect(dayGroup(at(27, 10), now)).toBe("Today")
+    expect(dayGroup(at(26, 23), now)).toBe("Yesterday")
+    expect(dayGroup(at(26, 1), now)).toBe("Yesterday")
+    expect(dayGroup(at(25, 23), now)).toBe("Past week")
+    expect(dayGroup(at(20, 9), now)).toBe("Past week")
+    expect(dayGroup(at(19, 23), now)).toBe("Older")
+  })
+})
+
+describe("copy helpers", () => {
+  it("counts and capitalises", () => {
+    expect(plural(1, "document")).toBe("1 document")
+    expect(plural(1234, "document")).toBe("1,234 documents")
+    expect(sentence("no such repo")).toBe("No such repo")
   })
 })

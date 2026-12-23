@@ -1,3 +1,5 @@
+import { SOURCE_LABEL } from "@/lib/format"
+
 // Mirrors SOURCE_HELP in src/orgbrain/sources.py.
 export const SOURCE_HELP: Record<string, string> = {
   confluence: "wiki pages: playbooks, prds, runbooks, policies, design docs",
@@ -13,6 +15,9 @@ export const SOURCE_HELP: Record<string, string> = {
   files: "uploaded files that are not from one of the apps above",
 }
 
+const NAMES: Record<string, string> = { ...SOURCE_LABEL, notion: "Notion", memory: "Team memory", files: "Files" }
+
 export function sourceName(source: string): string {
-  return source.replace(/_/g, " ")
+  const words = source.replace(/_/g, " ")
+  return NAMES[source] ?? words.charAt(0).toUpperCase() + words.slice(1)
 }

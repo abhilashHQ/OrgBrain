@@ -1,14 +1,8 @@
-import { Inter, Pixelify_Sans } from "next/font/google"
-import localFont from "next/font/local"
+import { Funnel_Display, Funnel_Sans, Spline_Sans_Mono } from "next/font/google"
 
-// The woff2 is fetched by scripts/fetch-fonts.mjs before dev and build; see that file for why it isn't committed.
-export const generalSans = localFont({
-  src: "./fonts/GeneralSans-Variable.woff2",
-  weight: "200 700",
-  variable: "--font-general-sans",
-  display: "swap",
-})
+const display = Funnel_Display({ subsets: ["latin"], variable: "--font-funnel-display", display: "swap" })
+const sans = Funnel_Sans({ subsets: ["latin"], variable: "--font-funnel-sans", display: "swap" })
+const mono = Spline_Sans_Mono({ subsets: ["latin"], variable: "--font-spline-mono", display: "swap" })
 
-export const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" })
-
-export const pixelify = Pixelify_Sans({ subsets: ["latin"], weight: ["500"], variable: "--font-pixelify" })
+/** Class names that put orgbrain's three type families on <html>. */
+export const orgbrainFonts = `${display.variable} ${sans.variable} ${mono.variable}`

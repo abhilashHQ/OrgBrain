@@ -61,6 +61,30 @@ export function relativeTime(iso: string, now: number = Date.now()): string {
   return RELATIVE.format(Math.sign(seconds) || -1, "minute")
 }
 
-export function isNew(iso: string | null, now: number = Date.now()): boolean {
-  return iso !== null && now - new Date(iso).getTime() < 86400 * 1000
+/** Sidebar group for a chat last touched at `iso`, in the reader's own time zone. */
+export function dayGroup(iso: string, now: number = Date.now()): "Today" | "Yesterday" | "Past week" | "Older" {
+  const midnight = new Date(now).setHours(0, 0, 0, 0)
+  const days = Math.ceil((midnight - new Date(iso).getTime()) / (86400 * 1000))
+  if (days <= 0) return "Today"
+  if (days === 1) return "Yesterday"
+  return days <= 7 ? "Past week" : "Older"
+}
+
+export function shortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+}
+
+export const NUMBER = new Intl.NumberFormat("en-US")
+
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${NUMBER.format(n)} ${n === 1 ? one : many}`
+}
+
+/** Server messages are lowercase, the page isn't. */
+export function sentence(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+export function errorText(e: unknown, fallback: string): string {
+  return e instanceof Error && e.message ? sentence(e.message) : fallback
 }
