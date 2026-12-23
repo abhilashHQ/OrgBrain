@@ -1,14 +1,13 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent, type ReactNode } from "react"
 
-import { Brain } from "@/components/cast/cast"
-import { LightOnly } from "@/components/ob/shell"
+import { Mark, Skeleton } from "@/components/ob/bits"
+import { errorText } from "@/lib/format"
 import { orgbrain, OrgbrainError, type Preview } from "@/lib/orgbrain"
+import { cn } from "@/lib/utils"
 import "@/app/(app)/orgbrain.css"
-
-const INPUT = "mt-1.5 h-11 w-full rounded-[14px] bg-ob-panel px-4 text-[15px]"
 
 type Props = { mode: "setup" | "login" } | { mode: "invite"; token: string }
 
@@ -16,16 +15,16 @@ export function AuthCard(props: Props) {
   const { mode } = props
   const token = props.mode === "invite" ? props.token : null
   const [preview, setPreview] = useState<Preview | null>(null)
+  const [unavailable, setUnavailable] = useState(false)
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
-  const title = { setup: "set up orgbrain", login: "log in", invite: "join a workspace" }[mode]
 
   useEffect(() => {
     if (!token) return
     let live = true
     orgbrain.preview(token)
       .then((data) => live && setPreview(data))
-      .catch(() => live && setError("this invite is unavailable. ask your admin for a new link."))
+      .catch(() => live && setUnavailable(true))
     return () => {
       live = false
     }
@@ -54,54 +53,72 @@ export function AuthCard(props: Props) {
         return
       }
       setSaving(false)
-      setError(e instanceof OrgbrainError ? e.message : "couldn't reach orgbrain. try again.")
+      setError(e instanceof OrgbrainError ? errorText(e, "That didn’t work. Try again.") : "Couldn’t reach orgbrain. Try again.")
     }
   }
 
+  const [title, about] = mode === "login" ? ["Log in"]
+    : mode === "setup" ? ["Set up orgbrain", "This makes your workspace and its first admin, which is you."]
+    : unavailable ? ["This invite doesn’t work", "It was already used or revoked. Ask your admin for a new link."]
+    : !preview ? ["Checking your invite"]
+    : preview.expired ? ["This invite has expired", "Links last 7 days. Ask your admin for a new one."]
+    : [`Join ${preview.workspace}`]
+
   return (
-    <main className="ob grid min-h-dvh place-items-center bg-ob-side px-4 py-10">
-      <LightOnly />
-      <section className="ob-card ob-lift w-full max-w-[396px] p-7 shadow-[var(--ob-shadow)] sm:p-9">
-        <div className="flex items-center gap-2 text-[16px] font-semibold tracking-[-0.02em]">
-          <Brain size={28} /> orgbrain
-        </div>
-        <h1 className="mt-7 break-words">{preview ? `join ${preview.workspace}` : title}</h1>
-        {preview ? (
-          <p className="mt-3 text-ob-ink-2">
-            {preview.expired ? "this invite has expired. ask your admin for a new link." : (
-              <>invited as <strong className="break-all font-medium">{preview.email}</strong>. if you already have an account, enter your current password.</>
-            )}
-          </p>
-        ) : token && !error ? <p className="ob-meta mt-3">checking invite…</p> : null}
-        {!token || (preview && !preview.expired) ? (
-          <form onSubmit={submit} className="mt-6 flex flex-col gap-4">
-            {mode === "setup" ? (
-              <label>workspace name
-                <input name="workspace" autoComplete="organization" required maxLength={128} className={INPUT} />
-              </label>
-            ) : null}
-            {mode !== "login" ? (
-              <label>your name
-                <input name="name" autoComplete="name" required maxLength={128} className={INPUT} />
-              </label>
-            ) : null}
-            {!token ? (
-              <label>email
-                <input name="email" type="email" autoComplete="username" required className={INPUT} />
-              </label>
-            ) : null}
-            <label>password
-              <input name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"}
-                required className={INPUT} />
+    <AuthPage>
+      <h1>{title}</h1>
+      {about ? <p className="p">{about}</p> : null}
+      {preview && !preview.expired ? (
+        <p className="p">You’re invited as <b>{preview.email}</b>. If you already have an account, enter your current password.</p>
+      ) : null}
+      {token && !preview && !unavailable ? <div className="pt-4"><Skeleton rows={[80, 56]} /></div> : null}
+      {!token || (preview && !preview.expired) ? (
+        <form onSubmit={submit}>
+          {mode === "setup" ? (
+            <label>Workspace name
+              <input name="workspace" autoComplete="organization" required maxLength={128} />
             </label>
-            <button type="submit" disabled={saving} className="ob-pill mt-2 h-11 bg-ob-ink font-medium text-white hover:bg-black/80 disabled:opacity-50">
-              {mode === "setup" ? "create workspace" : token ? "accept invite" : "log in"}
-            </button>
-          </form>
-        ) : null}
-        {error ? <p role="alert" className="mt-4 text-ob-error-ink">{error}</p> : null}
-        {mode !== "login" ? <Link href="/login" className="mt-5 block text-center text-[13px] text-ob-ink-2 underline">log in</Link> : null}
-      </section>
-    </main>
+          ) : null}
+          {mode !== "login" ? (
+            <label>Your name
+              <input name="name" autoComplete="name" required maxLength={128} />
+            </label>
+          ) : null}
+          {!token ? (
+            <label>Email
+              <input name="email" type="email" autoComplete="username" required />
+            </label>
+          ) : null}
+          <label>Password
+            <input name="password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} required />
+          </label>
+          {error ? <p role="alert" className="er">{error}</p> : null}
+          <button type="submit" disabled={saving} className="btn pri lg">
+            {mode === "setup" ? "Create workspace" : token ? "Accept invite" : "Log in"}
+          </button>
+        </form>
+      ) : null}
+      <p className="alt">
+        {mode === "login" ? "No account? Ask an admin for an invite link." : (
+          <>{mode === "setup" ? "Already set up?" : "Already joined?"} <Link href="/login">Log in</Link></>
+        )}
+      </p>
+    </AuthPage>
+  )
+}
+
+export function AuthPage({ children, wide }: { children: ReactNode; wide?: boolean }) {
+  return (
+    <div className="ob auth">
+      <div className="top">
+        <Link href="/" className="brand">
+          <Mark />
+          orgbrain
+        </Link>
+      </div>
+      <main>
+        <div className={cn("a", wide && "w")}>{children}</div>
+      </main>
+    </div>
   )
 }
