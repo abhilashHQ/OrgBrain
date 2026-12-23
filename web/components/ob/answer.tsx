@@ -1,65 +1,85 @@
 "use client"
 
-import { useMemo } from "react"
+import { marked } from "marked"
+import { useMemo, useState, type MouseEvent } from "react"
 
 import { AppIcon } from "@/components/ob/app-icon"
-import { Markdown } from "@/components/ui/markdown"
+import { Prose } from "@/components/ob/markdown"
 import type { Citation } from "@/lib/orgbrain"
-import { numberCitations, stripRefs } from "@/lib/refs"
+import { numberCitations, refsIn, stripRefs } from "@/lib/refs"
 import { sourceName } from "@/lib/sources"
-
-export const PROSE =
-  "min-w-0 break-words text-[15px] leading-[1.7] [&_a]:underline [&_a]:underline-offset-2 [&_h1]:mt-4 [&_h1]:mb-2 [&_h1]:text-[17px] [&_h1]:font-medium [&_h2]:mt-4 [&_h2]:mb-2 [&_h2]:font-medium [&_h3]:mt-3 [&_h3]:font-medium [&_li]:my-1 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_strong]:font-medium [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&_table]:my-3 [&_td]:border-t [&_td]:border-ob-line [&_td]:px-2 [&_td]:py-1 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left"
 
 export type OpenDoc = (citation: Citation, trigger: HTMLElement | null) => void
 
-/** The answer as clean prose, then one row of the documents it cited, each with its app logo. */
-export function Answer({
-  text,
-  citations,
-  unknownRefs = [],
-  onOpen,
-}: {
+/** The answer as plain paragraphs, then a row per cited document. A paragraph that cites something opens its document. */
+export function Answer({ text, citations, unknownRefs = [], openDocId, onOpen }: {
   text: string
   citations: Citation[]
   unknownRefs?: string[]
+  /** The document open next to the answer, if any. */
+  openDocId?: string
   onOpen: OpenDoc
 }) {
-  const body = useMemo(() => stripRefs(text), [text])
-  const cited = useMemo(() => {
+  const [picked, setPicked] = useState<number | null>(null)
+  const { blocks, cited } = useMemo(() => {
     const numbers = numberCitations(text, citations)
-    const unknown = new Set(unknownRefs)
-    return citations
-      .filter((c) => numbers.has(c.ref) && !unknown.has(c.ref))
-      .sort((a, b) => numbers.get(a.ref)! - numbers.get(b.ref)!)
+    const known = new Map(citations.filter((c) => !unknownRefs.includes(c.ref)).map((c) => [c.ref, c]))
+    return {
+      blocks: marked.lexer(text).filter((token) => token.type !== "space").map((token) => ({
+        body: stripRefs(token.raw),
+        docs: refsIn(token.raw).flatMap((ref) => known.get(ref) ?? []),
+      })),
+      cited: [...known.values()].sort((a, b) => numbers.get(a.ref)! - numbers.get(b.ref)!),
+    }
   }, [text, citations, unknownRefs])
 
+  function open(i: number, trigger: HTMLElement | null) {
+    setPicked(i)
+    onOpen(blocks[i].docs[0], trigger)
+  }
+
+  function onBlockClick(event: MouseEvent<HTMLDivElement>, i: number) {
+    if ((event.target as HTMLElement).closest("a, button, pre") || window.getSelection()?.toString()) return
+    open(i, event.currentTarget.querySelector("button"))
+  }
+
   return (
-    <div className="flex flex-col gap-2">
-      <div className={PROSE} data-role="answer">
-        <Markdown>{body}</Markdown>
+    <>
+      <div data-role="answer">
+        {blocks.map(({ body, docs }, i) => docs.length ? (
+          <div key={i} className="claim in" data-refs={docs.length} onClick={(e) => onBlockClick(e, i)}
+            data-on={(picked === i && docs[0].doc_id === openDocId) || undefined}>
+            <Prose>{body}</Prose>
+            <button type="button" className="btn sec" onClick={(e) => open(i, e.currentTarget)}>
+              Open {docs[0].title}
+            </button>
+          </div>
+        ) : (
+          <div key={i} className="claim in">
+            <Prose>{body}</Prose>
+          </div>
+        ))}
       </div>
       {cited.length ? (
-        <ul className="flex flex-wrap gap-x-4 gap-y-1.5 border-t border-ob-line pt-3" aria-label="sources">
+        <ul className="srcs" aria-label="Sources">
           {cited.map((c) => (
-            <li key={c.ref} className="min-w-0">
-              <button
-                type="button"
-                onClick={(e) => onOpen(c, e.currentTarget)}
-                data-cite={c.ref}
-                data-source={c.source}
-                title={`${sourceName(c.source)}: ${c.title}`}
-                className="flex max-w-[300px] items-center gap-1.5 text-[12.5px] text-ob-ink-2 underline decoration-ob-line underline-offset-[3px] hover:text-ob-ink hover:decoration-current"
-              >
-                <AppIcon source={c.source} size={14} />
-                <span className="truncate">{c.title}</span>
+            <li key={c.ref}>
+              <button type="button" className="src w-full" data-cite={c.ref} data-source={c.source}
+                aria-pressed={c.doc_id === openDocId}
+                onClick={(e) => {
+                  setPicked(null)
+                  onOpen(c, e.currentTarget)
+                }}>
+                <AppIcon source={c.source} />
+                <span className="t grow">{c.title}</span>
+                <span className="faint">{sourceName(c.source)}</span>
               </button>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="ob-meta">no sources found for this</p>
+        <p className="meta">No sources found for this.</p>
       )}
-    </div>
+    </>
   )
 }

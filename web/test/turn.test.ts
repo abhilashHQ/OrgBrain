@@ -19,8 +19,8 @@ describe("turnReducer", () => {
   it("finishes parallel calls of one tool oldest first", () => {
     const s = run([call("search", { query: "a" }), call("search", { query: "b" }), result("search", 3)])
     expect(s.steps.map((l) => [l.text, l.state, l.detail])).toEqual([
-      ['searching "a"', "done", "3 results"],
-      ['searching "b"', "running", undefined],
+      ["Searched for “a”", "done", "3 results"],
+      ["Searched for “b”", "running", undefined],
     ])
     expect(run([result("search", 1)], s).steps[1]).toMatchObject({ state: "done", detail: "1 result" })
   })

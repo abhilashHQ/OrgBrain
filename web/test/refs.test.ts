@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { numberCitations, splitRefs, stripRefs } from "@/lib/refs"
+import { numberCitations, refsIn, splitRefs, stripRefs } from "@/lib/refs"
 
 const cite = (ref: string) => ({ ref, doc_id: `d-${ref}`, source: "slack", title: ref })
 
@@ -31,6 +31,13 @@ describe("splitRefs", () => {
 describe("stripRefs", () => {
   it("drops every marker and the space it leaves before punctuation", () => {
     expect(stripRefs("pin it [a1b2c3, d4e5f6]. done [d4e5f6]\nnext [a1b2c3][d4e5f6]")).toBe("pin it. done\nnext")
+  })
+})
+
+describe("refsIn", () => {
+  it("lists each cited ref once, in order", () => {
+    expect(refsIn("pin it [d4e5f6, a1b2c3]. done [d4e5f6]")).toEqual(["d4e5f6", "a1b2c3"])
+    expect(refsIn("nothing here [not-a-ref]")).toEqual([])
   })
 })
 

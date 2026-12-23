@@ -43,3 +43,8 @@ export function numberCitations(text: string, citations: Citation[]): Map<string
   for (const c of citations) if (!order.has(c.ref)) order.set(c.ref, order.size + 1)
   return order
 }
+
+/** Every ref cited in the text, in order, without repeats. */
+export function refsIn(text: string): string[] {
+  return [...new Set(splitRefs(text).flatMap((s) => (s.kind === "cite" ? s.refs : [])))]
+}

@@ -1,45 +1,62 @@
 "use client"
 
+import { ArrowUp, CornerDownRight, Plug, Square } from "lucide-react"
 import Link from "next/link"
-import { ArrowUp, Link2, Square } from "lucide-react"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import type { OpenDoc } from "@/components/ob/answer"
-import { AppIcon } from "@/components/ob/app-icon"
+import { Fail, Skeleton } from "@/components/ob/bits"
 import { DocViewer } from "@/components/ob/doc-viewer"
 import { Turn } from "@/components/ob/turn"
 import { ChatContainerContent, ChatContainerRoot } from "@/components/ui/chat-container"
-import { PromptInput, PromptInputTextarea } from "@/components/ui/prompt-input"
 import { chatsChanged, useMe } from "@/lib/identity"
 import { orgbrain, OrgbrainError, type Citation, type Conversation, type TurnEvent } from "@/lib/orgbrain"
 import { startTurn, turnReducer, type TurnAction, type TurnState } from "@/lib/turn"
 
 const SUGGESTIONS = [
-  "who owns the billing service?",
-  "what did we decide about the canary rollout?",
-  "summarize the last incident with the us-east pool",
-  "who should i ask about hubspot data quality?",
+  "Who owns the billing service?",
+  "What did we decide about the canary rollout?",
+  "Summarize the last incident with the us-east pool",
+  "Who should I ask about HubSpot data quality?",
 ]
 
 const NEW_CHAT = "orgbrain:new-chat"
 
-const CONNECTABLE = ["gmail", "google_drive", "slack", "github", "notion", "linear", "jira"]
+function Composer({ value, onChange, onSubmit, running, onStop }: {
+  value: string
+  onChange: (value: string) => void
+  onSubmit: () => void
+  running: boolean
+  /** Missing until the server has accepted the question. */
+  onStop?: () => void
+}) {
+  const area = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const el = area.current
+    if (!el) return
+    el.style.height = "40px"
+    if (value) el.style.height = `${Math.min(el.scrollHeight, 184)}px`
+  }, [value])
 
-/** Under the composer on an empty chat: the apps orgbrain can sync, linking to the connectors page. */
-function ConnectStrip() {
   return (
-    <Link
-      href="/connectors"
-      className="flex items-center gap-2 rounded-b-[18px] border-t border-ob-line bg-[#fafafa] px-3.5 py-2 text-[12.5px] text-ob-ink-2 hover:text-ob-ink"
-    >
-      <Link2 className="size-3.5" strokeWidth={1.7} aria-hidden />
-      connect your tools
-      <span className="ml-auto flex gap-1.5">
-        {CONNECTABLE.map((s) => (
-          <AppIcon key={s} source={s} size={15} />
-        ))}
-      </span>
-    </Link>
+    <div className="box">
+      <textarea ref={area} rows={1} value={value} aria-label="Ask orgbrain" placeholder="Ask, or teach me something"
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return
+          e.preventDefault()
+          onSubmit()
+        }} />
+      {running ? (
+        <button type="button" className="btn pri send" aria-label="Stop" disabled={!onStop} onClick={onStop}>
+          <Square className="i fill-current" aria-hidden />
+        </button>
+      ) : (
+        <button type="button" className="btn pri send" aria-label="Send" onClick={onSubmit}>
+          <ArrowUp className="i" aria-hidden />
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -68,7 +85,8 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
   const person = me.acting_as ?? me.user
   const [cid, setCid] = useState<string | null>(conversationId ?? null)
   const [turns, setTurns] = useState<TurnState[]>([])
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<"missing" | "failed" | null>(null)
+  const [stopError, setStopError] = useState(false)
   const [input, setInput] = useState(initialInput)
   const [viewing, setViewing] = useState<{ citation: Citation; trigger: HTMLElement | null } | null>(null)
   const [runId, setRunId] = useState<string | null>(null)
@@ -84,6 +102,7 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
       cidRef.current = null
       setCid(null)
       setTurns([])
+      setViewing(null)
       setInput("")
     }
     window.addEventListener(NEW_CHAT, reset)
@@ -151,7 +170,7 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
       } catch (e) {
         // A first turn creates its conversation only when the answer is saved.
         if (!active && !loading.signal.aborted) {
-          setLoadError(e instanceof OrgbrainError && e.status === 404 ? "this chat doesn't exist" : "couldn't load this chat")
+          setLoadError(e instanceof OrgbrainError && e.status === 404 ? "missing" : "failed")
         }
       }
       if (active && !loading.signal.aborted) void send(active.question, { resume: active.run_id })
@@ -162,10 +181,11 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
 
   const stop = async () => {
     if (!runId) return
+    setStopError(false)
     try {
       await orgbrain.cancel(runId)
     } catch {
-      setLoadError("couldn't stop this answer, try again")
+      setStopError(true)
     }
   }
 
@@ -186,94 +206,77 @@ export function Chat({ conversationId, initialInput = "" }: { conversationId?: s
 
   const openDoc: OpenDoc = useCallback((citation, trigger) => setViewing({ citation, trigger }), [])
   const closeDoc = useCallback(() => setViewing(null), [])
-  const empty = !turns.length && !conversationId
-  const first = person.name.split(" ")[0]?.toLowerCase()
+  const composer = <Composer value={input} onChange={setInput} onSubmit={submit} running={running} onStop={runId ? () => void stop() : undefined} />
 
-  const composer = (
-    <div className="rounded-[18px] border border-ob-line bg-ob-bg shadow-[var(--ob-shadow)]">
-      <PromptInput
-        value={input}
-        onValueChange={setInput}
-        onSubmit={submit}
-        isLoading={running}
-        className="rounded-[18px] border-0 bg-transparent p-2 pl-3 shadow-none"
-      >
-        <div className="flex items-end gap-2">
-          <PromptInputTextarea
-            aria-label="ask orgbrain"
-            placeholder="ask anything, or tell me something to remember"
-            className="min-h-[44px] text-[14.5px] text-ob-ink placeholder:text-ob-muted"
-          />
-          {running ? (
-            <button
-              type="button"
-              onClick={() => void stop()}
-              disabled={!runId}
-              aria-label="stop"
-              className="ob-pill mb-1 flex size-8 shrink-0 items-center justify-center bg-ob-ink text-white"
-            >
-              <Square className="size-3 fill-current" aria-hidden />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={submit}
-              disabled={!input.trim()}
-              aria-label="send"
-              className="ob-pill mb-1 flex size-8 shrink-0 items-center justify-center bg-ob-ink text-white disabled:opacity-30"
-            >
-              <ArrowUp className="size-4" aria-hidden />
-            </button>
-          )}
-        </div>
-      </PromptInput>
-      {empty ? <ConnectStrip /> : null}
-    </div>
-  )
-
-  if (empty) {
+  if (!turns.length && !conversationId) {
     return (
-      <div className="flex h-dvh flex-col items-center justify-center px-6 pb-[12vh]">
-        <div className="ob-lift w-full max-w-[640px]">
-          <h1 className="mb-6 text-center">{first ? `how can i help, ${first}?` : "how can i help?"}</h1>
+      <div className="mid">
+        <div className="bar" />
+        <div className="empty">
+          <h1>What do you want to know, {person.name.split(" ")[0]}?</h1>
           {composer}
-          <div className="mt-3.5 flex flex-wrap justify-center gap-2">
-            {SUGGESTIONS.map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => void send(s)}
-                className="ob-pill border border-ob-line bg-ob-bg px-3 py-1.5 text-[12.5px] text-ob-ink-2 hover:bg-ob-side hover:text-ob-ink disabled:opacity-50"
-              >
-                {s}
-              </button>
-            ))}
-          </div>
+          <ul>
+            {me.workspace.kind === "demo" ? SUGGESTIONS.map((s) => (
+              <li key={s}>
+                <button type="button" onClick={() => void send(s)}>
+                  <CornerDownRight className="i" aria-hidden />
+                  <span>{s}</span>
+                </button>
+              </li>
+            )) : (
+              <li>
+                <Link href="/connectors">
+                  <Plug className="i" aria-hidden />
+                  <span>Connect your apps, or upload some files</span>
+                </Link>
+              </li>
+            )}
+          </ul>
         </div>
       </div>
     )
   }
 
   return (
-    <div className="flex h-dvh flex-col">
-      <ChatContainerRoot className="min-h-0 flex-1">
-        <ChatContainerContent className="mx-auto w-full max-w-[740px] px-6 pt-12 pb-6">
-          <div className="flex flex-col gap-10">
-            {loadError ? <p className="text-ob-muted">{loadError}</p> : null}
-            {turns.map((t, i) => (
-              <Turn
-                key={`${i}-${t.startedAt}`}
-                turn={t}
-                onOpen={openDoc}
-                onRetry={() => void send(t.question, { replace: i })}
-                onRerun={t.fromCache && i === 0 && !running ? () => rerun(i) : undefined}
-              />
-            ))}
+    <>
+      <div className="mid">
+        <div className="bar" />
+        <ChatContainerRoot className="min-h-0 flex-1">
+          <ChatContainerContent className="chat">
+            <div className="col">
+              {loadError === "missing" ? (
+                <>
+                  <h1>This chat doesn’t exist</h1>
+                  <p className="say">It may belong to another workspace, or the link is wrong.</p>
+                  <Link href="/" className="btn pri self-start">Start a new chat</Link>
+                </>
+              ) : loadError ? (
+                <Fail title="Couldn’t load this chat" onAction={() => window.location.reload()}>
+                  orgbrain’s server didn’t answer. Check that the API is running, then try again.
+                </Fail>
+              ) : !turns.length ? <Skeleton rows={[62, 40, 96, 90, 52, 94, 70]} /> : null}
+              {turns.map((t, i) => (
+                <Turn
+                  key={`${i}-${t.startedAt}`}
+                  turn={t}
+                  first={i === 0}
+                  openDocId={viewing?.citation.doc_id}
+                  onOpen={openDoc}
+                  onRetry={() => void send(t.question, { replace: i })}
+                  onRerun={t.fromCache && i === 0 && !running ? () => rerun(i) : undefined}
+                />
+              ))}
+            </div>
+          </ChatContainerContent>
+        </ChatContainerRoot>
+        {loadError ? null : (
+          <div className="comp">
+            {stopError ? <p className="er mb-2 text-center" role="alert">Couldn’t stop this answer. Try again.</p> : null}
+            {composer}
           </div>
-        </ChatContainerContent>
-      </ChatContainerRoot>
-      <div className="mx-auto w-full max-w-[740px] px-6 pb-5">{composer}</div>
+        )}
+      </div>
       <DocViewer citation={viewing?.citation ?? null} trigger={viewing?.trigger ?? null} onClose={closeDoc} />
-    </div>
+    </>
   )
 }
