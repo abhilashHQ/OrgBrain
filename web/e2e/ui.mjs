@@ -73,7 +73,7 @@ async function run(browser, name, { scenario, theme, viewport }, steps) {
   const see = (what, locator) => locator.first().waitFor().then(() => check(true, what), () => check(false, what))
   const button = (text, scope = page) => scope.getByRole("button", { name: text, exact: true })
   try {
-    await context.request.post(`${BASE}/api/fake`, { data: { scenario } })
+    await context.request.post(`${BASE}/api/fake`, { data: { scenario }, maxRetries: 2 })
     await steps({ page, check, look, see, button, go: (p) => page.goto(BASE + p), text: (t) => page.getByText(t) })
   } catch (e) {
     check(false, "ran to the end", String(e.message).split("\n").slice(0, 3).join(" "))
@@ -121,9 +121,11 @@ const CHECKS = {
     await go("/c/c1")
     await page.locator('[data-role="answer"]').waitFor()
     await ask(page, "remember that for later")
-    await page.waitForTimeout(600)
-    const gap = await page.locator(".note").evaluate((e) => document.querySelector(".comp").getBoundingClientRect().top - e.getBoundingClientRect().bottom)
-    check(gap >= 0, "the chat scrolls to the newest part", `${gap}`)
+    const settled = await page.waitForFunction(() => {
+      const note = document.querySelector(".note")
+      return note && document.querySelector(".comp").getBoundingClientRect().top >= note.getBoundingClientRect().bottom
+    }).then(() => true, () => false)
+    check(settled, "the chat scrolls to the newest part")
     await see("a proposal shows up", page.locator('[data-role="memory-proposal"][data-status="pending"]'))
     await look("chat-proposal")
     await button("Approve").click()
