@@ -117,7 +117,7 @@ export function CopyButton({ value }: { value: string }) {
   return (
     <button type="button" className="btn sec" onClick={copy}>
       <Copy className="i" aria-hidden />
-      <span role="status">{said}</span>
+      <span aria-live="polite">{said}</span>
     </button>
   )
 }
