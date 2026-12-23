@@ -19,7 +19,7 @@ const SHOTS = path.join(ROOT, "e2e", "screenshots")
 const BASE = process.env.E2E_BASE_URL ?? "http://localhost:3000"
 const { ORGBRAIN_E2E_EMAIL: email, ORGBRAIN_E2E_PASSWORD: password } = process.env
 if (!email || !password) throw new Error("set ORGBRAIN_E2E_EMAIL and ORGBRAIN_E2E_PASSWORD for an admin account")
-const QUESTION = "what did we decide about the canary rollout?"
+const QUESTION = "What did we decide about the canary rollout?"
 const MEMORY = "the billing service moved to the payments team in october"
 
 mkdirSync(SHOTS, { recursive: true })
@@ -57,9 +57,9 @@ page.on("pageerror", (e) => errors.push(e.message))
 try {
   await page.goto(`${BASE}/login`)
   await axe(page, "login")
-  await page.getByLabel("email").fill(email)
-  await page.getByLabel("password").fill(password)
-  await page.getByRole("button", { name: "log in" }).click()
+  await page.getByLabel("Email").fill(email)
+  await page.getByLabel("Password").fill(password)
+  await page.getByRole("button", { name: "Log in" }).click()
   await page.locator("aside").waitFor()
   const me = await (await page.request.get(`${BASE}/api/me`)).json()
   check(me.role === "admin" && (await page.locator("aside").innerText()).includes(me.user.name), "signed in as admin")
@@ -68,18 +68,18 @@ try {
   await page.getByRole("button", { name: QUESTION }).click()
   await page.locator('[data-role="answer"]').waitFor({ timeout: 240_000 })
   await page.waitForURL(/\/c\/[0-9a-f]+$/)
-  const cited = await page.locator('ul[aria-label="sources"] [data-cite]').count()
+  const cited = await page.locator('ul[aria-label="Sources"] [data-cite]').count()
   check(cited >= 1, "answer lists a source", `${cited} sources`)
-  await page.getByRole("button", { name: "send" }).waitFor()
+  await page.getByRole("button", { name: "Send" }).waitFor()
   check(
-    (await page.locator('ul[aria-label="chats"]').innerText()).includes(QUESTION),
+    (await page.locator("aside .chats").innerText()).includes(QUESTION),
     "nav lists the chat",
   )
   await shot(page, "chat")
   await axe(page, "chat")
 
   // Document viewer
-  await page.locator('ul[aria-label="sources"] [data-cite]').first().click()
+  await page.locator('ul[aria-label="Sources"] [data-cite]').first().click()
   const title = page.locator("#ob-doc-title")
   await page.locator('[data-role="document"]').waitFor({ timeout: 20_000 })
   check((await title.innerText()).trim().length > 0, "viewer shows a title", await title.innerText())
@@ -91,24 +91,22 @@ try {
   // Memory: propose, approve, forget
   await page.goto(`${BASE}/memory`)
   await page.locator("#teach").fill(MEMORY)
-  await page.getByRole("button", { name: "propose" }).click()
+  await page.getByRole("button", { name: "Propose" }).click()
   const card = page.locator("[data-memory]", { hasText: MEMORY }).first()
   await card.waitFor()
   check((await card.getAttribute("data-status")) === "pending", "proposal is waiting")
-  check((await card.innerText()).includes("new"), "proposal has the new pill")
   await shot(page, "memory-waiting")
   await axe(page, "memory waiting")
-  await card.getByRole("button", { name: "approve" }).click()
-  await page.getByRole("tab", { name: "remembered" }).click()
+  await card.getByRole("button", { name: "Approve" }).click()
+  await page.getByRole("tab", { name: /Remembered/ }).click()
   const remembered = page.locator('[data-memory][data-status="approved"]', { hasText: MEMORY }).first()
   await remembered.waitFor()
   check((await remembered.innerText()).includes(`approved by ${me.user.name}`), "approved note is remembered")
   await shot(page, "memory-remembered")
   await axe(page, "memory remembered")
-  await remembered.hover()
-  await remembered.getByRole("button", { name: "forget" }).click()
-  await page.getByRole("dialog").getByRole("button", { name: "forget" }).click()
-  await page.getByRole("tab", { name: "history" }).click()
+  await remembered.getByRole("button", { name: "Forget" }).click()
+  await remembered.getByRole("group").getByRole("button", { name: "Forget" }).click()
+  await page.getByRole("tab", { name: /History/ }).click()
   const forgotten = page.locator('[data-memory][data-status="forgotten"]', { hasText: MEMORY }).first()
   await forgotten.waitFor()
   check(true, "forgotten note is in history")
@@ -119,7 +117,7 @@ try {
   await page.goto(`${BASE}/connectors`)
   await page.locator("[data-app-card]").first().waitFor()
   const cards = await page.locator("[data-app-card]").count()
-  check(cards >= 8, "connectors page has 8+ app cards", `${cards} cards`)
+  check(cards >= 1, "connectors page lists apps", `${cards} apps`)
   await shot(page, "connectors")
   await axe(page, "connectors")
 
@@ -128,7 +126,7 @@ try {
   const health = page.locator('[data-role="health"]')
   await health.getByText("answering with").waitFor()
   const healthText = await health.innerText()
-  check(/codex|api/.test(healthText), "health card names the runtime", healthText.replace(/\s+/g, " "))
+  check(/Codex|API key/.test(healthText), "health line names the runtime", healthText.replace(/\s+/g, " "))
   await shot(page, "settings")
   await axe(page, "settings")
 

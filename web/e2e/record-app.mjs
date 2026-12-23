@@ -5,7 +5,7 @@
 //   docker compose up -d                                   # the stack, with the demo loaded
 //   node e2e/record-app.mjs                                # writes e2e/video/*.mp4 and ../docs/media/chat.gif
 //
-// Env: E2E_BASE_URL (default http://localhost:3000), PLAYWRIGHT_CHROMIUM_PATH, E2E_KEEP_CACHE=1 to skip clearing the
+// Env: ORGBRAIN_E2E_EMAIL, ORGBRAIN_E2E_PASSWORD, E2E_BASE_URL (default http://localhost:3000), PLAYWRIGHT_CHROMIUM_PATH, E2E_KEEP_CACHE=1 to skip clearing the
 // semantic cache (by default it's cleared first, so the chat scene runs a real turn instead of a cached answer).
 
 import { execFileSync } from "node:child_process"
@@ -24,8 +24,10 @@ const GIF = path.join(REPO, "docs", "media", "chat.gif")
 const SIZE = { width: 1440, height: 900 }
 const TYPE = { delay: 60 }
 const HOLD = 1200
-const QUESTION = "what did we decide about the canary rollout?"
-const FOLLOW_UP = "who should i talk to about it?"
+const { ORGBRAIN_E2E_EMAIL: email, ORGBRAIN_E2E_PASSWORD: password } = process.env
+if (!email || !password) throw new Error("set ORGBRAIN_E2E_EMAIL and ORGBRAIN_E2E_PASSWORD for an admin account")
+const QUESTION = "What did we decide about the canary rollout?"
+const FOLLOW_UP = "Who should I talk to about it?"
 const MEMORY = "the billing service moved to the payments team in october"
 const UPLOAD = {
   name: "lisbon-offsite.md",
@@ -66,7 +68,7 @@ async function scene(name, run) {
 }
 
 async function ask(page, text, answers) {
-  const input = page.getByRole("textbox", { name: "ask orgbrain" })
+  const input = page.getByRole("textbox", { name: "Ask orgbrain" })
   await input.click()
   await input.pressSequentially(text, TYPE)
   await page.keyboard.press("Enter")
@@ -75,25 +77,20 @@ async function ask(page, text, answers) {
 }
 
 await scene("sign-in", async (page) => {
-  await page.goto(url("/"))
-  const picker = page.getByRole("dialog")
-  await picker.getByText("who are you?").waitFor()
-  await page.waitForTimeout(HOLD)
-  await picker.getByRole("textbox", { name: "search people" }).pressSequentially("monica", TYPE)
-  await page.waitForTimeout(600)
-  // Two Monica Patels in the directory; the admin (monica.patel) is the one in customer success.
-  await picker.getByRole("button", { name: /Monica Patel Customer/ }).click()
-  await picker.waitFor({ state: "detached" })
+  await page.goto(url("/login"))
+  await page.getByLabel("Email").pressSequentially(email, TYPE)
+  await page.getByLabel("Password").pressSequentially(password, TYPE)
+  await page.getByRole("button", { name: "Log in" }).click()
+  await page.locator("aside").waitFor()
   await page.waitForTimeout(HOLD)
 })
 
 const chatUrl = await scene("chat", async (page) => {
   await page.goto(url("/"))
-  await page.getByRole("textbox", { name: "ask orgbrain" }).waitFor()
+  await page.getByRole("textbox", { name: "Ask orgbrain" }).waitFor()
   await page.waitForTimeout(800)
   await ask(page, QUESTION, 1)
-  // The source pill, not an inline chip: a chip's tooltip can land on top of it after the chat scrolls.
-  const source = page.getByRole("list", { name: "sources" }).getByRole("button").first()
+  const source = page.getByRole("list", { name: "Sources" }).getByRole("button").first()
   await source.hover()
   await page.waitForTimeout(600)
   await source.click()
@@ -115,13 +112,13 @@ await scene("memory", async (page) => {
   await page.goto(url("/memory"))
   await page.locator("#teach").click()
   await page.locator("#teach").pressSequentially(MEMORY, TYPE)
-  await page.getByRole("button", { name: "propose" }).click()
+  await page.getByRole("button", { name: "Propose" }).click()
   const card = page.locator('[data-memory][data-status="pending"]', { hasText: MEMORY }).first()
   await card.waitFor()
   await page.waitForTimeout(HOLD)
-  await card.getByRole("button", { name: "approve" }).click()
+  await card.getByRole("button", { name: "Approve" }).click()
   await page.waitForTimeout(800)
-  await page.getByRole("tab", { name: "remembered" }).click()
+  await page.getByRole("tab", { name: /Remembered/ }).click()
   await page.locator('[data-memory][data-status="approved"]', { hasText: MEMORY }).first().waitFor()
   await page.waitForTimeout(HOLD * 2)
 })
@@ -129,15 +126,15 @@ await scene("memory", async (page) => {
 await scene("sources", async (page) => {
   const file = path.join(scratch, UPLOAD.name)
   writeFileSync(file, UPLOAD.text)
-  await page.goto(url("/sources"))
-  await page.locator("[data-source]").first().waitFor()
+  await page.goto(url("/connectors"))
+  await page.locator("[data-app-card]").first().waitFor()
   await page.waitForTimeout(HOLD)
-  await page.getByLabel("upload files").setInputFiles(file)
-  const ask_ = page.getByRole("link", { name: /indexed, ask me about it/ })
+  await page.getByLabel("Upload files").setInputFiles(file)
+  const ask_ = page.getByRole("link", { name: /Indexed, ask me about it/ })
   await ask_.waitFor({ timeout: 120_000 })
   await page.waitForTimeout(HOLD)
   await ask_.click()
-  await page.getByRole("textbox", { name: "ask orgbrain" }).click()
+  await page.getByRole("textbox", { name: "Ask orgbrain" }).click()
   await page.waitForTimeout(800)
   await page.keyboard.press("Enter")
   await page.locator('[data-role="answer"]').first().waitFor({ timeout: 240_000 })
@@ -147,7 +144,7 @@ await scene("sources", async (page) => {
 await scene("settings", async (page) => {
   await page.goto(url("/settings"))
   await page.locator('[data-role="health"]').getByText("answering with").waitFor()
-  await page.getByRole("radiogroup", { name: "runtime" }).hover()
+  await page.getByRole("radiogroup", { name: "Runtime" }).hover()
   await page.waitForTimeout(HOLD * 3)
 })
 
