@@ -3,7 +3,7 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", "web/lib/**", "web/components/**", "web/app/globals.css", "web/app/(app)/orgbrain.css"]
+    paths: ["site/**", "web/lib/**", "web/components/**", "web/app/globals.css", "web/app/(app)/orgbrain.css", "web/public/apps/**"]
   workflow_dispatch:
 
 permissions:

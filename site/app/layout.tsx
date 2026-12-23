@@ -1,22 +1,25 @@
 import type { Metadata } from "next"
-import { GeistMono } from "geist/font/mono"
-import { GeistSans } from "geist/font/sans"
 
-import { TooltipProvider } from "@web/components/ui/tooltip"
-import { generalSans, pixelify } from "@web/lib/fonts"
+import { orgbrainFonts } from "@web/lib/fonts"
 import "./globals.css"
 
 export const metadata: Metadata = {
-  title: "orgbrain: your company's brain, open source",
+  title: "orgbrain: one brain for everything your company knows",
   description:
-    "orgbrain reads your team's chat, email, tickets and docs, answers with sources, and remembers what the team approves. it runs on your machine.",
+    "Plug in your chat, email, tickets and docs. Ask anything, see the source behind every line, and it remembers what you approve. Open source, runs on your machine.",
 }
+
+// Runs before first paint: ?theme= wins, otherwise the page follows the system.
+const THEME_SCRIPT = `(function(){var d=document.documentElement,t=new URLSearchParams(location.search).get("theme");
+if(t!=="light"&&t!=="dark"){var m=matchMedia("(prefers-color-scheme: dark)");t=m.matches?"dark":"light";m.addEventListener("change",function(e){d.classList.toggle("dark",e.matches)})}
+if(t==="dark")d.classList.add("dark")})()`
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable} ${generalSans.variable} ${pixelify.variable} antialiased`}>
-      <body className="ob min-h-dvh">
-        <TooltipProvider>{children}</TooltipProvider>
+    <html lang="en" className={`${orgbrainFonts} antialiased`} suppressHydrationWarning>
+      <body className="ob site">
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        {children}
       </body>
     </html>
   )

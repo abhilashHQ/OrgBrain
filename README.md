@@ -3,7 +3,7 @@
 An open-source company brain you run yourself: it reads your team's chat, email, tickets and docs, answers with
 citations, remembers what the team approves, and joins Slack.
 
-![orgbrain landing page: a pixel brain in a meadow, next to approved notes and where they came from](docs/media/landing.png)
+![orgbrain landing page: a brain wound from coloured cords, one running to each app](docs/media/landing.png)
 
 <p>
   <img src="docs/media/chat.png" width="49%" alt="a cited answer about rolling back perf-canary, with the runbook as a source">
