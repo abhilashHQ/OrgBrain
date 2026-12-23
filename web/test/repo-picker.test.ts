@@ -3,13 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it, vi } from "vitest"
 
 import { matchingRepos, RepoPicker, toggleRepo } from "@/components/ob/repo-picker"
-import { connectorApp } from "@/lib/connect"
+import { appOf } from "@/lib/connect"
 import { createOrgbrain } from "@/lib/orgbrain"
 
 describe("GitHub repo picker", () => {
   it("offers repo selection on the shared GitHub card", () => {
-    expect(["github", "github_pat"].map(connectorApp)).toEqual(["github", "github"])
-    expect(renderToStaticMarkup(createElement(RepoPicker, { id: "c", reload: vi.fn() }))).toContain("pick repos")
+    expect(["github", "github_pat"].map(appOf)).toEqual(["github", "github"])
+    expect(renderToStaticMarkup(createElement(RepoPicker, { id: "c", onSaved: vi.fn(), onClose: vi.fn() }))).toContain("including private ones")
   })
 
   it("keeps hidden selections when searching and allows clearing every repo", () => {

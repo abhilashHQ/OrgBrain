@@ -4,181 +4,123 @@ import { Popover } from "@base-ui/react/popover"
 import { Ellipsis } from "lucide-react"
 import { useEffect, useState } from "react"
 
-import { AppTile } from "@/components/ob/app-icon"
+import { AppIcon } from "@/components/ob/app-icon"
+import { Dot } from "@/components/ob/bits"
 import { ConnectDialog } from "@/components/ob/connect-dialog"
 import { RepoPicker } from "@/components/ob/repo-picker"
-import { connectorApp, connectScopes } from "@/lib/connect"
-import { relativeTime } from "@/lib/format"
+import { appOf, connectScopes } from "@/lib/connect"
+import { errorText, NUMBER, plural, relativeTime, sentence } from "@/lib/format"
 import { useMe } from "@/lib/identity"
-import { orgbrain, type Connection, type ConnectorKind, type SourcesOverview, type SyncReport } from "@/lib/orgbrain"
+import { orgbrain, type Connection, type ConnectorKind, type SourcesOverview } from "@/lib/orgbrain"
+import { sourceName } from "@/lib/sources"
 import { cn } from "@/lib/utils"
 
-export const NUMBER = new Intl.NumberFormat("en-US")
-
-export type App = {
-  id: string
-  name: string
-  /** Corpus source ids this app fills. */
-  sources: string[]
-  syncs: string
-  /** How a self-hoster connects it, from the connector plan. */
-  how: string
+const SYNCS: Record<string, string> = {
+  slack: "Threads in the public and private channels the bot is in",
+  gmail: "Your mail, searchable only by you",
+  google_drive: "Docs, sheets and slides you can open",
+  github: "Issues, pull requests, discussions and Markdown docs",
 }
 
-export const APPS: App[] = [
-  { id: "slack", name: "slack", sources: ["slack"], syncs: "threads in public and private channels the bot is in.", how: "bot token" },
-  { id: "google", name: "gmail and drive", sources: ["gmail", "google_drive"], syncs: "mail, docs, sheets and slides you can open.", how: "google sign-in" },
-  { id: "github", name: "github", sources: ["github"], syncs: "issues, prs, discussions and readmes.", how: "device code" },
-  { id: "linear", name: "linear", sources: ["linear"], syncs: "issues, projects and comments.", how: "api key" },
-  { id: "notion", name: "notion", sources: ["notion"], syncs: "pages your integration is shared on.", how: "integration token" },
-  { id: "atlassian", name: "jira and confluence", sources: ["jira", "confluence"], syncs: "tickets, spaces and pages.", how: "api token" },
-  { id: "hubspot", name: "hubspot", sources: ["hubspot"], syncs: "companies, contacts and deal notes.", how: "private app token" },
-  { id: "fireflies", name: "fireflies", sources: ["fireflies"], syncs: "meeting transcripts and summaries.", how: "api key" },
-]
-
-export function Dot({ tone }: { tone: "ok" | "run" | "err" | "off" }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "size-[7px] shrink-0 rounded-full",
-        tone === "ok" && "bg-ob-ok",
-        tone === "run" && "bg-ob-pending",
-        tone === "err" && "bg-ob-error",
-        tone === "off" && "bg-ob-off",
-      )}
-    />
-  )
-}
-
-export function AppCard({ app, count }: { app: App; count: number }) {
-  const has = count > 0
-  return (
-    <li className="ob-card flex items-start gap-3.5 p-4" data-app-card={app.id} data-source={app.sources[0]}>
-      <AppTile sources={app.sources} size={42} />
-      <div className="min-w-0 flex-1">
-        <p className="text-[14.5px] font-medium">{app.name}</p>
-        <p className="mt-0.5 text-[12.5px] leading-snug text-ob-ink-2">{app.syncs}</p>
-        <p className="ob-mono mt-2.5 flex items-center gap-2 text-ob-muted">
-          <Dot tone={has ? "ok" : "off"} />
-          {has ? `${NUMBER.format(count)} docs · redwood demo data` : "not connected"}
-          {!has ? <span className="rounded-full border border-dashed border-ob-line px-2 leading-[18px]">{app.how}</span> : null}
-        </p>
-      </div>
-      {has ? null : (
-        <span
-          className="ob-pill shrink-0 border border-ob-line px-3 text-[12px] leading-7 text-ob-muted"
-          title="connecting your own account lands with the connector framework"
-        >
-          soon
-        </span>
-      )}
-    </li>
-  )
-}
-
-type TeamAppProps = {
-  kind: ConnectorKind
-  accounts: Connection[]
+/** One app: what it brings in, how to connect it, and the accounts already connected. */
+export function AppRow({ app, kinds = [], accounts = [], reload, demoCount }: {
+  app: string
+  /** Every way to connect it that the server knows. Empty for demo data. */
+  kinds?: ConnectorKind[]
+  accounts?: Connection[]
   reload: () => void
   demoCount?: number
-}
-
-export function TeamAppCard({ appId, kinds, accounts, reload, demoCount }: Omit<TeamAppProps, "kind"> & {
-  appId: string
-  kinds: ConnectorKind[]
 }) {
-  const app = APPS.find((a) => a.id === appId)
-  return (
-    <li className="ob-card min-w-0 p-4" data-app-card={appId} data-source={app?.sources[0] ?? appId}>
-      {appId === "google" ? <p className="mb-3 text-[15px] font-medium">google</p> : null}
-      {kinds.filter((kind) => kind.kind !== "github" || kind.configured || accounts.some((a) => a.kind === "github")).map((kind) => (
-        <ConnectorControls key={kind.kind} kind={kind} accounts={accounts.filter((a) => a.kind === kind.kind)}
-          reload={reload} demoCount={demoCount} />
-      ))}
-    </li>
-  )
-}
-
-function ConnectorControls({ kind, accounts, reload, demoCount }: TeamAppProps) {
   const { role } = useMe()
   const [target, setTarget] = useState<Connection | "new" | null>(null)
-  const github = connectorApp(kind.kind) === "github"
-  const app = APPS.find((a) => a.id === (github ? "github" : kind.kind))
-  const name = github ? (kind.auth === "token" ? "github with personal access token" : "github with device code")
-    : app?.name ?? kind.kind.replaceAll("_", " ")
-  const sources = app?.sources ?? [kind.kind]
-  const allowed = connectScopes(kind, role).length > 0
+  const [picking, setPicking] = useState<string | null>(null)
+  const name = sourceName(app)
+  const configured = kinds.filter((kind) => kind.configured)
+  const usable = configured.filter((kind) => connectScopes(kind, role).length)
+  const demo = demoCount !== undefined
+  const reason = kinds.length && !configured.length ? kinds[0].reason : null
 
   return (
-    <div className="[&+div]:mt-4 [&+div]:border-t [&+div]:border-ob-line [&+div]:pt-4">
-      <div className="flex items-start gap-3.5">
-        <AppTile sources={sources} size={42} />
-        <div className="min-w-0 flex-1">
-          <p className="text-[14.5px] font-medium">{name}</p>
-          {app ? <p className="mt-0.5 text-[12.5px] leading-snug text-ob-ink-2">{app.syncs}</p> : null}
-          {demoCount !== undefined ? (
-            <p className="ob-mono mt-2.5 flex items-center gap-2 text-ob-muted">
-              <Dot tone={demoCount ? "ok" : "off"} />
-              {NUMBER.format(demoCount)} docs · redwood demo data
-            </p>
-          ) : null}
-          {!kind.configured ? (
-            <p className="ob-mono mt-2 break-words text-ob-muted">not configured · {kind.reason}</p>
-          ) : !accounts.length ? (
-            <p className="ob-mono mt-1 text-ob-muted">not connected{allowed ? "" : " · admin required"}</p>
-          ) : null}
+    <li className="cn" data-app-card={app} data-source={app}>
+      <div className="ch">
+        <AppIcon source={app} />
+        <div className="grow">
+          <b>{name}</b>
+          <p>{demo ? "Redwood demo data" : SYNCS[app]}</p>
+          {kinds.length && !configured.length ? <p>Not set up on this server{reason ? `. ${sentence(reason)}` : ""}</p>
+            : configured.length && !usable.length && !accounts.length ? <p>Ask an admin to connect it.</p> : null}
         </div>
-        {kind.configured && allowed ? (
-          <button className="ob-pill shrink-0 border border-ob-line px-3 text-[12.5px] leading-7 hover:bg-ob-side"
-            aria-label={github || connectorApp(kind.kind) === "google" ? `connect ${name}` : undefined}
-            onClick={() => setTarget("new")}>connect</button>
+        {demo ? <span className="num">{plural(demoCount, "document")}</span> : null}
+        {usable.length ? (
+          <button type="button" className={accounts.length || demo ? "btn sec" : "btn pri"} onClick={() => setTarget("new")}
+            aria-label={accounts.length ? `Add another ${name} account` : `Connect ${name}`}>
+            {accounts.length ? "Add account" : "Connect"}
+          </button>
         ) : null}
       </div>
       {accounts.map((account) => (
-        <AccountRow key={account.id} account={account} configured={kind.configured} reload={reload} reconnect={() => setTarget(account)} />
+        <AccountRow key={account.id} account={account} configured={configured.some((kind) => kind.kind === account.kind)}
+          reload={reload} reconnect={() => setTarget(account)} picking={picking === account.id} setPicking={setPicking} />
       ))}
       {target ? (
-        <ConnectDialog kind={kind} name={name} existing={target === "new" ? null : target} close={() => setTarget(null)}
-          connected={() => { setTarget(null); reload() }} />
+        <ConnectDialog name={name} existing={target === "new" ? null : target}
+          kinds={target === "new" ? usable : kinds.filter((kind) => kind.kind === target.kind)}
+          close={() => setTarget(null)}
+          connected={(connection) => {
+            if (target === "new" && connection && app === "github") setPicking(connection.id)
+            setTarget(null)
+            reload()
+          }} />
       ) : null}
-    </div>
+    </li>
   )
 }
 
-function AccountRow({ account, configured, reload, reconnect }: {
+function accountState(account: Connection, synced: boolean): ["ok" | "run" | "err" | "off", string] {
+  if (account.status === "needs_auth") return ["err", "Needs reconnect"]
+  if (account.status === "error") return ["err", "Sync failed"]
+  if (account.status === "paused") return ["off", "Paused"]
+  if (synced || account.docs_count) return ["ok", "Connected"]
+  return appOf(account.kind) === "github" ? ["off", "Nothing synced yet"] : ["run", "First sync running"]
+}
+
+function AccountRow({ account, configured, reload, reconnect, picking, setPicking }: {
   account: Connection
   configured: boolean
   reload: () => void
   reconnect: () => void
+  /** The repo list is open for this account. */
+  picking: boolean
+  setPicking: (id: string | null) => void
 }) {
   const { role } = useMe()
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState("")
+  const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null)
   const canManage = account.scope === "personal" || role === "admin"
   const latest = Object.values(account.lanes).map((lane) => lane.last_ok_at)
     .filter((date): date is string => !!date).sort((a, b) => Date.parse(b) - Date.parse(a))[0]
   const paused = account.status === "paused"
   const needsAuth = account.status === "needs_auth"
-  const item = "block w-full rounded-[9px] px-3 py-2 text-left text-[13px] hover:bg-ob-panel disabled:opacity-50"
+  const github = appOf(account.kind) === "github"
+  const [tone, state] = accountState(account, !!latest)
 
   useEffect(() => {
-    if (message !== "sync requested") return
-    const timer = setTimeout(() => setMessage(""), 4000)
+    if (!message || message.bad) return
+    const timer = setTimeout(() => setMessage(null), 4000)
     return () => clearTimeout(timer)
   }, [message])
 
   async function run(action: "sync" | "pause" | "resume" | "disconnect") {
     setBusy(true)
-    setMessage("")
+    setMessage(null)
     try {
       if (action === "disconnect") await orgbrain.disconnect(account.id)
       else await orgbrain.connectionAction(account.id, action)
-      if (action === "sync") setMessage("sync requested")
+      if (action === "sync") setMessage({ text: "Sync requested" })
       reload()
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : "couldn’t update connection.")
+      setMessage({ text: errorText(e, "Couldn’t update this account."), bad: true })
     } finally {
       setConfirm(false)
       setBusy(false)
@@ -186,107 +128,112 @@ function AccountRow({ account, configured, reload, reconnect }: {
   }
 
   return (
-    <div className="mt-3 border-t border-ob-line pt-3" data-connection={account.id}>
-      <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[13px] font-medium">{account.account_label} · {account.scope === "personal" ? "just me" : "workspace"}</p>
-          <p className="ob-mono mt-1 flex items-center gap-2 text-ob-muted">
-            <Dot tone={paused ? "off" : account.status === "active" ? "ok" : "err"} />
-            {needsAuth ? "needs reconnect" : account.status} · {NUMBER.format(account.docs_count)} docs
-            {account.skipped_unsupported ? ` · ${NUMBER.format(account.skipped_unsupported)} unsupported skipped` : null}
-            {" · "}{latest ? `synced ${relativeTime(latest)}` : "never synced"}
+    <div data-connection={account.id}>
+      <div className="ac">
+        <div className="grow">
+          <p className="an">
+            <b className="t">{account.account_label}</b>
+            <span>{account.scope === "personal" ? "Just me" : "Workspace"}</span>
           </p>
+          <p className="as num">
+            <Dot tone={tone} />
+            <span>
+              {state}
+              {account.docs_count ? `, ${plural(account.docs_count, "document")}` : ""}
+              {account.skipped_unsupported ? `, ${NUMBER.format(account.skipped_unsupported)} unsupported skipped` : ""}
+              {latest ? `. Synced ${relativeTime(latest)}` : ""}
+            </span>
+          </p>
+          {account.last_error ? <p className="er">{sentence(account.last_error)}</p> : null}
+          {message ? <p className={message.bad ? "er" : "as"} role={message.bad ? "alert" : "status"}>{message.text}</p> : null}
         </div>
+        {canManage && needsAuth && configured ? (
+          <button type="button" className="btn sec" onClick={reconnect}>Reconnect</button>
+        ) : canManage && github && tone === "off" && !paused && !picking ? (
+          <button type="button" className="btn sec" onClick={() => setPicking(account.id)}>Choose repos</button>
+        ) : null}
         {canManage ? (
           <Popover.Root>
-            <Popover.Trigger aria-label={`manage ${account.account_label}`} disabled={busy}
-              className="ob-pill grid size-8 shrink-0 place-items-center hover:bg-ob-panel">
-              <Ellipsis className="size-4" />
+            <Popover.Trigger aria-label={`Manage ${account.account_label}`} disabled={busy} className="ib pop">
+              <Ellipsis className="i" aria-hidden />
             </Popover.Trigger>
             <Popover.Portal>
-              <Popover.Positioner align="end" sideOffset={6} className="z-50">
-                <Popover.Popup className="ob ob-card w-40 p-1.5 shadow-[var(--ob-shadow)]">
-                  <Popover.Close className={item} disabled={account.status !== "active"} onClick={() => run("sync")}>sync now</Popover.Close>
-                  <Popover.Close className={item} disabled={needsAuth} onClick={() => run(paused ? "resume" : "pause")}>
-                    {paused ? "resume" : "pause"}
+              <Popover.Positioner align="end" sideOffset={4} className="ob z-30">
+                <Popover.Popup className="menu" aria-label={`Manage ${account.account_label}`}>
+                  <Popover.Close disabled={account.status !== "active"} onClick={() => run("sync")}>Sync now</Popover.Close>
+                  <Popover.Close disabled={needsAuth} onClick={() => run(paused ? "resume" : "pause")}>
+                    {paused ? "Resume" : "Pause"}
                   </Popover.Close>
-                  <Popover.Close className={item} disabled={!configured} onClick={reconnect}>reconnect</Popover.Close>
-                  <Popover.Close className={cn(item, "text-ob-error-ink")} onClick={() => setConfirm(true)}>disconnect</Popover.Close>
+                  <Popover.Close disabled={!configured} onClick={reconnect}>Reconnect</Popover.Close>
+                  {github ? (
+                    <Popover.Close disabled={needsAuth} onClick={() => setPicking(account.id)}>Choose repos</Popover.Close>
+                  ) : null}
+                  <Popover.Close className="er" onClick={() => setConfirm(true)}>Disconnect</Popover.Close>
                 </Popover.Popup>
               </Popover.Positioner>
             </Popover.Portal>
           </Popover.Root>
         ) : null}
       </div>
-      {account.last_error ? <p className="mt-1 text-[12px] text-ob-error-ink">{account.last_error}</p> : null}
-      {canManage && !needsAuth && connectorApp(account.kind) === "github" ? (
-        <RepoPicker id={account.id} reload={reload} />
-      ) : null}
       {confirm ? (
-        <div className="mt-2 flex flex-wrap gap-3 text-[13px]">
-          <p>disconnect and remove synced documents?</p>
-          <button className="text-ob-error-ink underline" disabled={busy} onClick={() => run("disconnect")}>disconnect</button>
-          <button disabled={busy} onClick={() => setConfirm(false)}>cancel</button>
+        <div className="ask" role="group" aria-label={`Disconnect ${account.account_label}`}>
+          <p>
+            Disconnect and remove its {account.docs_count ? `${NUMBER.format(account.docs_count)} ` : ""}synced documents?
+          </p>
+          <button type="button" className="btn sec" disabled={busy} onClick={() => setConfirm(false)}>Cancel</button>
+          <button type="button" className="btn bad" disabled={busy} onClick={() => run("disconnect")}>Disconnect</button>
         </div>
       ) : null}
-      {message ? <p role="status" className="ob-meta mt-1">{message}</p> : null}
+      {canManage && github && picking && !needsAuth ? (
+        <RepoPicker id={account.id} onClose={() => setPicking(null)}
+          onSaved={() => {
+            setPicking(null)
+            reload()
+          }} />
+      ) : null}
     </div>
   )
 }
 
 type Connector = SourcesOverview["connectors"][number]
 
-export function ConnectorRow({ connector, onSynced }: { connector: Connector; onSynced: () => void }) {
-  const [report, setReport] = useState<SyncReport | null>(null)
-  const [error, setError] = useState<string | null>(null)
+export function FolderRow({ connector, onSynced }: { connector: Connector; onSynced: () => void }) {
+  const [report, setReport] = useState("")
+  const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
 
   const sync = async () => {
     setBusy(true)
-    setError(null)
+    setError("")
     try {
-      setReport(await orgbrain.sync(connector.id))
-      setTimeout(() => setReport(null), 4000)
+      const { added, updated, deleted } = await orgbrain.sync(connector.id)
+      const parts = [[added, "added"], [updated, "updated"], [deleted, "removed"]].filter(([n]) => n)
+      setReport(parts.length ? sentence(parts.map((p) => p.join(" ")).join(", ")) : "Nothing new")
+      setTimeout(() => setReport(""), 4000)
       onSynced()
     } catch (e) {
-      setError(e instanceof Error ? e.message : "sync failed")
+      setError(errorText(e, "Sync failed."))
     } finally {
       setBusy(false)
     }
   }
 
-  const behind = connector.indexed < connector.files
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-ob-line py-3 first:border-t-0" data-connector={connector.id}>
-      <AppTile sources={["files"]} size={34} />
-      <div className="min-w-0 flex-1">
-        <p className="text-[14px] font-medium">{connector.id === "uploads" ? "uploads" : connector.id}</p>
-        <p className="ob-mono truncate text-ob-muted">{connector.path ?? connector.kind}</p>
-      </div>
-      <p className="ob-mono flex items-center gap-2 text-ob-muted tabular-nums">
-        <Dot tone={busy || behind ? "run" : "ok"} />
-        {connector.indexed} of {connector.files} indexed
-        {connector.last_synced_at ? ` · ${relativeTime(connector.last_synced_at)}` : ""}
-      </p>
-      {connector.kind === "folder" ? (
-        <div className="flex w-[140px] justify-end">
-          {report ? (
-            <span className="ob-mono text-ob-muted tabular-nums" role="status">
-              +{report.added} ~{report.updated} -{report.deleted}
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={sync}
-              disabled={busy}
-              className="ob-pill border border-ob-line px-3 text-[12.5px] leading-7 hover:bg-ob-side disabled:opacity-50"
-            >
-              {busy ? "syncing" : "sync now"}
-            </button>
-          )}
+    <li className="cn" data-connector={connector.id}>
+      <div className="ch">
+        <AppIcon source="folder" />
+        <div className="grow">
+          <b className="t">{connector.id === "uploads" ? "Uploads" : connector.id}</b>
+          {connector.path ? <p className="mono t">{connector.path}</p> : null}
+          {error ? <p className="er" role="alert">{error}</p> : null}
         </div>
-      ) : null}
-      {error ? <p className="w-full text-[13px] text-ob-error-ink">{error}</p> : null}
+        <span className={cn("num", !report && "muted")} role="status">
+          {report || `${NUMBER.format(connector.indexed)} of ${NUMBER.format(connector.files)} indexed`}
+        </span>
+        {connector.kind === "folder" ? (
+          <button type="button" className="btn sec" onClick={sync} disabled={busy}>{busy ? "Syncing" : "Sync now"}</button>
+        ) : null}
+      </div>
     </li>
   )
 }

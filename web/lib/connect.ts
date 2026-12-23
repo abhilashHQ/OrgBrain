@@ -9,6 +9,11 @@ export function connectorApp(kind: string) {
   return kind === "gmail" || kind === "google_drive" ? "google" : kind
 }
 
+/** The app a connector kind fills. GitHub has two ways in and is one app on the page. */
+export function appOf(kind: string) {
+  return kind === "github_pat" ? "github" : kind
+}
+
 export function watchDevice(device: Device, poll: OrgbrainClient["connectionFlow"], done: (flow: Flow) => void) {
   const controller = new AbortController()
   const interval = device.interval * 1000

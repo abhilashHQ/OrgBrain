@@ -1,229 +1,145 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 
-import { Avatar } from "@/components/cast/cast"
-import { AccountSettings } from "@/components/ob/account-settings"
+import { Dot, PageHead, Screen, ServerDown, Skeleton } from "@/components/ob/bits"
+import { Invites, Members, Section, Tokens } from "@/components/ob/account-settings"
+import { errorText, sentence } from "@/lib/format"
 import { useMe } from "@/lib/identity"
 import { orgbrain, type Health, type RuntimeConfig } from "@/lib/orgbrain"
-import { cn } from "@/lib/utils"
 
 const EFFORTS = ["minimal", "low", "medium", "high"]
 const MODELS = ["gpt-6-luna", "gpt-6.2-sol"]
+const RUNTIMES = [["codex", "ChatGPT plan"], ["api", "API key"]] as const
 
-function Field({ label, id, children }: { label: string; id: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-[14px] font-medium">
-        {label}
-      </label>
-      {children}
-    </div>
-  )
-}
-
-const INPUT =
-  "h-11 rounded-[14px] bg-ob-panel px-4 text-[15px] outline-none placeholder:text-ob-muted focus-visible:outline-2 focus-visible:outline-ob-ink"
-
-export default function SettingsPage() {
-  const { role, workspace } = useMe()
-  const [cfg, setCfg] = useState<RuntimeConfig | null>(null)
-  const [envPresent, setEnvPresent] = useState<boolean | null>(null)
-  const [health, setHealth] = useState<Health | null>(null)
-  const [error, setError] = useState<string | null>(null)
+function AnswerModel({ initial, onSaved }: { initial: RuntimeConfig; onSaved: (cfg: RuntimeConfig) => void }) {
+  const [cfg, setCfg] = useState(initial)
+  const [envPresent, setEnvPresent] = useState(false)
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
-
-  function refreshHealth(runtime: RuntimeConfig) {
-    return orgbrain.health()
-      .then(({ status }) => setHealth({ status, runtime: runtime.runtime, model: runtime.model }))
-      .catch(() => setHealth(null))
-  }
-
-  useEffect(() => {
-    let live = true
-    orgbrain
-      .settings()
-      .then((s) => {
-        if (!live) return
-        setCfg(s.runtime)
-        setEnvPresent(s.env_present)
-        void refreshHealth(s.runtime)
-      })
-      .catch(() => live && setError("couldn't load settings. is the api running?"))
-    return () => {
-      live = false
-    }
-  }, [])
+  const [error, setError] = useState("")
 
   const edit = (patch: Partial<RuntimeConfig>) => {
-    setCfg((c) => c && { ...c, ...patch })
+    setCfg((c) => ({ ...c, ...patch }))
     setSaved(false)
   }
 
   const save = async () => {
-    if (!cfg) return
     setSaving(true)
-    setError(null)
+    setError("")
     try {
       setCfg(await orgbrain.saveSettings(cfg))
-      const s = await orgbrain.settings()
-      setEnvPresent(s.env_present)
+      const current = await orgbrain.settings()
+      setEnvPresent(current.env_present)
       setSaved(true)
-      await refreshHealth(s.runtime)
+      onSaved(current.runtime)
     } catch (e) {
-      setError(e instanceof Error ? e.message : "couldn't save")
+      setError(errorText(e, "Couldn’t save. Try again."))
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <div className="mx-auto w-full max-w-[920px] px-6 pt-16 pb-16">
-      <h1>settings</h1>
-      <p className="mt-3 text-ob-ink-2">{workspace.name}</p>
-      <AccountSettings />
-
-      {cfg && role === "admin" ? (
-        <section className="ob-card mt-8 flex flex-col gap-6 p-6" aria-label="model">
-          <h2 className="text-[16px] font-medium">answer model</h2>
-          <div role="radiogroup" aria-label="runtime" className="ob-pill inline-flex self-start bg-ob-panel p-1">
-            {(
-              [
-                ["codex", "chatgpt plan (codex cli)"],
-                ["api", "api key"],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={cfg.runtime === value}
-                onClick={() => edit({ runtime: value })}
-                className={cn(
-                  "ob-pill px-4 text-[14px] leading-9",
-                  cfg.runtime === value ? "bg-ob-bg font-medium shadow-[0_1px_3px_rgb(0_0_0/0.08)]" : "text-ob-ink-2 hover:text-ob-ink",
-                )}
-              >
-                {label}
+    <>
+      <div className="seg" role="radiogroup" aria-label="Runtime">
+        {RUNTIMES.map(([value, label]) => (
+          <button key={value} type="button" role="radio" aria-checked={cfg.runtime === value} onClick={() => edit({ runtime: value })}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {cfg.runtime === "api" ? (
+        <label className="fl">
+          Base URL
+          <input value={cfg.base_url ?? ""} placeholder="https://openrouter.ai/api/v1" onChange={(e) => edit({ base_url: e.target.value })} />
+        </label>
+      ) : null}
+      <label className="fl">
+        Model
+        <input list="model-suggestions" value={cfg.model} onChange={(e) => edit({ model: e.target.value })} />
+      </label>
+      <datalist id="model-suggestions">
+        {MODELS.map((m) => (
+          <option key={m} value={m} />
+        ))}
+      </datalist>
+      {cfg.runtime === "codex" ? (
+        <div className="fl">
+          <span id="effort-label">Effort</span>
+          <div className="seg" role="radiogroup" aria-labelledby="effort-label">
+            {EFFORTS.map((e) => (
+              <button key={e} type="button" role="radio" aria-checked={cfg.effort === e} onClick={() => edit({ effort: e })}>
+                {sentence(e)}
               </button>
             ))}
           </div>
-
-          {cfg.runtime === "api" ? (
-            <Field label="base url" id="base-url">
-              <input
-                id="base-url"
-                className={INPUT}
-                value={cfg.base_url ?? ""}
-                placeholder="https://openrouter.ai/api/v1"
-                onChange={(e) => edit({ base_url: e.target.value })}
-              />
-            </Field>
-          ) : null}
-
-          <Field label="model" id="model">
-            <input
-              id="model"
-              list="model-suggestions"
-              className={INPUT}
-              value={cfg.model}
-              onChange={(e) => edit({ model: e.target.value })}
-            />
-            <datalist id="model-suggestions">
-              {MODELS.map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
-          </Field>
-
-          {cfg.runtime === "codex" ? (
-            <div className="flex flex-col gap-1.5">
-              <span id="effort-label" className="text-[14px] font-medium">
-                effort
-              </span>
-              <div role="radiogroup" aria-labelledby="effort-label" className="flex gap-2">
-                {EFFORTS.map((e) => (
-                  <button
-                    key={e}
-                    type="button"
-                    role="radio"
-                    aria-checked={cfg.effort === e}
-                    onClick={() => edit({ effort: e })}
-                    className={cn(
-                      "ob-pill px-4 text-[14px] leading-9",
-                      cfg.effort === e ? "bg-ob-ink text-white" : "bg-ob-panel hover:bg-ob-line",
-                    )}
-                  >
-                    {e}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <Field label="key env var" id="key-env">
-              <input
-                id="key-env"
-                className={cn(INPUT, "font-mono text-[14px]")}
-                value={cfg.api_key_env}
-                onChange={(e) => edit({ api_key_env: e.target.value })}
-              />
-              {envPresent !== null && saved ? (
-                <p className={cn("text-[13px]", envPresent ? "text-ob-ok-ink" : "text-ob-error-ink")}>
-                  {envPresent ? "set on the server" : "not set on the server, the api will refuse this"}
-                </p>
-              ) : null}
-            </Field>
-          )}
-
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={save}
-              disabled={saving}
-              className="ob-pill bg-ob-ink px-6 text-[14px] leading-10 font-medium text-white hover:bg-black/80 disabled:opacity-50"
-            >
-              save
-            </button>
-            {saved ? (
-              <span className="ob-meta" role="status">
-                saved. the next question uses it.
-              </span>
-            ) : null}
-          </div>
-          {error ? (
-            <p className="text-[14px] text-ob-error-ink" role="alert">
-              {error}
-            </p>
-          ) : null}
-        </section>
-      ) : error ? (
-        <p className="mt-8 text-ob-muted">{error}</p>
-      ) : null}
-
-      <section className="ob-panel mt-6 flex items-center gap-4 p-6" aria-label="health" data-role="health">
-        <Avatar id="brain" status={health ? "live" : "idle"} size={44} />
-        <div>
-          <p className="text-[15px] font-medium">health</p>
-          {health ? (
-            <p className="text-[15px]">
-              {health.status}, answering with <span className="ob-mono text-[13px]">{health.runtime}</span>
-              {health.model ? (
-                <>
-                  {" "}
-                  on <span className="ob-mono text-[13px]">{health.model}</span>
-                </>
-              ) : null}
-            </p>
-          ) : (
-            <p className="text-[15px] text-ob-muted">can&apos;t reach the api</p>
-          )}
         </div>
-      </section>
+      ) : (
+        <label className="fl">
+          Environment variable holding the key
+          <input className="mono" value={cfg.api_key_env} onChange={(e) => edit({ api_key_env: e.target.value })} />
+          {!saved ? <small>The key itself stays on the server. Only its name goes here.</small>
+            : envPresent ? <small className="ok">Set on the server</small>
+            : <small className="er">Not set on the server, so questions will fail.</small>}
+        </label>
+      )}
+      <div className="sv">
+        <button type="button" className="btn pri" onClick={save} disabled={saving}>Save</button>
+        {saved ? <span className="ok in" role="status">Saved. The next question uses it.</span> : null}
+        {error ? <span className="er" role="alert">{error}</span> : null}
+      </div>
+    </>
+  )
+}
 
-      <section className="mt-6 px-1">
-        <p className="ob-mono text-ob-muted">using a personal chatgpt plan for a team bot is between you and openai&apos;s terms.</p>
-      </section>
-    </div>
+export default function SettingsPage() {
+  const { role, workspace } = useMe()
+  const admin = role === "admin"
+  const [cfg, setCfg] = useState<RuntimeConfig | null>(null)
+  const [health, setHealth] = useState<Health | "down" | null>(null)
+  const [error, setError] = useState(false)
+
+  const load = useCallback(
+    () =>
+      Promise.all([orgbrain.settings(), orgbrain.health().catch(() => "down" as const)]).then(
+        ([settings, current]) => (setCfg(settings.runtime), setHealth(current), setError(false)),
+        () => setError(true),
+      ),
+    [],
+  )
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  return (
+    <Screen>
+      <PageHead title="Settings">{workspace.name}{workspace.kind === "demo" ? ", demo workspace" : ""}</PageHead>
+      {error && !cfg ? <ServerDown what="settings" onRetry={() => void load()} />
+        : !cfg ? <Skeleton rows={[40, 86, 62, 30, 74, 58]} /> : (
+        <>
+          {admin ? (
+            <>
+              <Members />
+              <Invites />
+            </>
+          ) : null}
+          <Section title="Answer model" about={admin
+            ? "Used for the next question onward. Using a personal ChatGPT plan for a team bot is between you and OpenAI’s terms."
+            : "Admins choose this."}>
+            {admin ? <AnswerModel initial={cfg} onSaved={(saved) => {
+              setCfg(saved)
+              void load()
+            }} /> : null}
+            <p className="as" data-role="health">
+              <Dot tone={health === "down" ? "err" : "ok"} />
+              {health === "down" ? "Can’t reach the server"
+                : `Server is up, answering with ${cfg.runtime === "codex" ? "Codex" : "an API key"} on ${cfg.model}`}
+            </p>
+          </Section>
+          <Tokens />
+        </>
+      )}
+    </Screen>
   )
 }

@@ -1,7 +1,10 @@
 "use client"
 
-import { useState } from "react"
+import { Search } from "lucide-react"
+import { useEffect, useState } from "react"
 
+import { Skeleton } from "@/components/ob/bits"
+import { errorText } from "@/lib/format"
 import { orgbrain } from "@/lib/orgbrain"
 
 export function toggleRepo(selected: string[], repo: string) {
@@ -13,69 +16,68 @@ export function matchingRepos(repos: string[], search: string) {
   return repos.filter((repo) => repo.toLowerCase().includes(query))
 }
 
-export function RepoPicker({ id, reload }: { id: string; reload: () => void }) {
+export function RepoPicker({ id, onSaved, onClose }: { id: string; onSaved: () => void; onClose: () => void }) {
   const [repos, setRepos] = useState<string[] | null>(null)
   const [selected, setSelected] = useState<string[]>([])
   const [search, setSearch] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
 
-  async function open() {
-    setBusy(true)
-    setError("")
-    try {
-      const options = await orgbrain.repoOptions(id)
-      setRepos([...new Set([...options.repos, ...options.selected])])
-      setSelected(options.selected)
-      setSearch("")
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "couldn’t load repos.")
-    } finally {
-      setBusy(false)
+  useEffect(() => {
+    let live = true
+    orgbrain
+      .repoOptions(id)
+      .then((options) => {
+        if (!live) return
+        setRepos([...new Set([...options.repos, ...options.selected])])
+        setSelected(options.selected)
+      })
+      .catch((e) => live && setError(errorText(e, "Couldn’t load the repos.")))
+    return () => {
+      live = false
     }
-  }
+  }, [id])
 
   async function save() {
     setBusy(true)
     setError("")
     try {
       await orgbrain.saveRepos(id, selected)
-      setRepos(null)
-      reload()
+      onSaved()
     } catch (e) {
-      setError(e instanceof Error ? e.message : "couldn’t save repos.")
-    } finally {
+      setError(errorText(e, "Couldn’t save the repos."))
       setBusy(false)
     }
   }
 
   const matches = matchingRepos(repos ?? [], search)
   return (
-    <div className="mt-2 text-[13px]">
-      {repos === null ? (
-        <button className="underline" disabled={busy} onClick={open}>{busy ? "loading repos…" : "pick repos"}</button>
-      ) : (
-        <fieldset disabled={busy}>
-          <legend>everyone in this workspace can search the selected repos, including private ones.</legend>
-          <input type="search" aria-label="search repos" placeholder="search repos" value={search}
-            className="my-2 w-full rounded-lg border border-ob-line px-2 py-1" onChange={(event) => setSearch(event.target.value)} />
-          <div className="max-h-52 space-y-1 overflow-y-auto">
+    <fieldset className="repos" disabled={busy}>
+      <legend>Everyone in this workspace can search the repos you pick, including private ones.</legend>
+      {repos ? (
+        <>
+          <div className="find">
+            <Search className="i" aria-hidden />
+            <input type="search" aria-label="Search repos" placeholder="Search repos" value={search} autoFocus
+              onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          <div className="repo-l">
             {matches.map((repo) => (
-              <label key={repo} className="flex items-center gap-2 break-all">
-                <input type="checkbox" checked={selected.includes(repo)} onChange={() => setSelected((current) => toggleRepo(current, repo))} />
-                {repo}
+              <label key={repo}>
+                <input type="checkbox" checked={selected.includes(repo)} onChange={() => setSelected((s) => toggleRepo(s, repo))} />
+                <span className="t">{repo}</span>
               </label>
             ))}
-            {!matches.length ? <p>{repos.length ? "no matches." : "no repos available."}</p> : null}
+            {!matches.length ? <p className="muted">{repos.length ? "No matches." : "No repos available."}</p> : null}
           </div>
-          <div className="mt-2 flex items-center gap-3">
-            <button className="underline" onClick={save}>save</button>
-            <button onClick={() => { setRepos(null); setError("") }}>cancel</button>
-            <span className="ob-meta">{selected.length} selected</span>
-          </div>
-        </fieldset>
-      )}
-      {error ? <p role="alert" className="mt-1 text-ob-error-ink">{error}</p> : null}
-    </div>
+        </>
+      ) : error ? null : <Skeleton rows={[60, 44, 72]} />}
+      {error ? <p role="alert" className="er mb-3">{error}</p> : null}
+      <div className="rb">
+        <span className="grow muted num">{repos ? `${selected.length} selected` : null}</span>
+        <button type="button" className="btn sec" onClick={onClose}>Cancel</button>
+        {repos ? <button type="button" className="btn pri" onClick={save}>Save</button> : null}
+      </div>
+    </fieldset>
   )
 }
