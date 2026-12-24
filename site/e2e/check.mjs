@@ -106,7 +106,7 @@ async function visit(browser, theme, size, viewport) {
     await sees("Not written yet")
     await button("Asked today").click()
     await sees("120 seconds")
-    check(await drawn(page.locator(".ver canvas"), 0.001), `${label}: the version cord draws`)
+    check(await drawn(page.locator(".ver canvas"), 0.001), `${label}: the version lines draw`)
 
     const memory = page.locator("#memory")
     check(await drawn(memory.locator("canvas"), 0.1), `${label}: the memory brain draws`)

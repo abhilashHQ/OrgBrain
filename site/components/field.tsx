@@ -7,11 +7,11 @@ import { sourceName } from "@web/lib/sources"
 import { COLOR } from "~/lib/colors"
 import { CORPUS, TOTAL, type CorpusApp } from "~/lib/demo"
 import { calm, smooth, tween } from "~/lib/motion"
-import { context2d, rope, winding, type Point } from "~/lib/rope"
+import { bundle, context2d, winding, type Point } from "~/lib/lines"
 
 const ROWS = 12
 
-/** Every document of the demo company on one winding cord, each app's stretch as long as its share. */
+/** Every document of the demo company on one winding path, each app's stretch as long as its share. */
 export function Field() {
   const canvas = useRef<HTMLCanvasElement>(null)
   const points = useRef<Point[]>([])
@@ -27,7 +27,7 @@ export function Field() {
     const stretches = CORPUS.map(([app, n]) => [app, end, (end += (n / TOTAL) * last)] as const)
     for (const [app, from, to] of stretches.reverse()) {
       g.globalAlpha = hot && hot !== app ? 0.16 : 1
-      rope(g, points.current, (el.clientHeight / ROWS) * 0.84, COLOR[app], Math.round(from), Math.min(Math.round(to), Math.round(grown.current * last)))
+      bundle(g, points.current, (el.clientHeight / ROWS) * 0.84, COLOR[app], Math.round(from), Math.min(Math.round(to), Math.round(grown.current * last)))
     }
   }, [hot])
 
@@ -80,14 +80,14 @@ export function Field() {
 
   return (
     <>
-      <canvas ref={canvas} className="field" role="img" aria-label="One line of cord split by app, to scale"
+      <canvas ref={canvas} className="field" role="img" aria-label="One winding path split by app, to scale"
         onPointerMove={point} onPointerLeave={() => setHot(null)} />
       <div className="leg">
         {CORPUS.map(([app, n]) => (
           <button key={app} type="button" aria-pressed={hot === app} style={{ "--c": COLOR[app] } as CSSProperties}
             onPointerEnter={(e) => e.pointerType === "mouse" && setHot(app)} onPointerLeave={(e) => e.pointerType === "mouse" && setHot(null)}
             onClick={() => setHot(app)} onFocus={() => setHot(app)} onBlur={() => setHot(null)}>
-            <i className="cord" />
+            <i className="lines" />
             <b className="num">{n.toLocaleString("en-US")}</b>
             <small>{sourceName(app)}</small>
           </button>

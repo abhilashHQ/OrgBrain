@@ -11,7 +11,7 @@ describe("demo data", () => {
     expect(Object.keys(docs).sort()).toEqual(Object.keys(DEMO_DOCS).sort())
   })
 
-  it("draws every cited app as a cord", () => {
+  it("has a line colour for every cited app", () => {
     for (const { source } of Object.values(DEMO_DOCS)) expect(APP_IDS).toContain(source)
   })
 

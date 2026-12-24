@@ -18,7 +18,7 @@ const WITHOUT_MEMORY = APP_IDS.filter((app) => app !== "memory")
 
 /** The yellow part of the brain stays grey until the reader approves the note. */
 export function Memory() {
-  const [canvas, brain] = useBrain(() => ({ size: (w) => Math.min(520, w * 0.84), at: () => [0.5, 0.46], yaw: -1.9, pitch: 0.1, sway: 0.16, floor: 0.07 }))
+  const [canvas, brain] = useBrain(() => ({ size: (w) => Math.min(400, w * 0.8), yaw: -0.5, floor: 0.06 }))
   const [decision, setDecision] = useState<Decision>("pending")
   const footer = useRef<HTMLElement>(null)
 

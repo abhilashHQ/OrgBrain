@@ -20,9 +20,9 @@ const ITEMS: { app: AppId; name: string; where: string; who: readonly Person[] }
   { app: "memory", name: "perf-canary alerts go to #sre-pager", where: "Approved note", who: PEOPLE },
 ]
 
-/** The same brain with only the cords one person is allowed to search. */
+/** The same brain with only the lines one person is allowed to search. */
 export function Access() {
-  const [canvas, brain] = useBrain(() => ({ size: (w) => Math.min(520, w * 0.84), at: () => [0.5, 0.46], yaw: -1.2, pitch: 0.22, floor: 0.05 }))
+  const [canvas, brain] = useBrain(() => ({ size: (w) => Math.min(400, w * 0.8), yaw: 0.2, floor: 0.06 }))
   const [person, setPerson] = useState<Person>("Monica")
   const open = ITEMS.filter((item) => item.who.includes(person))
 

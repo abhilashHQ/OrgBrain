@@ -88,7 +88,7 @@ function Score({ name, value, color }: { name: string; value: string; color: str
     <div style={{ "--w": `${value}%`, "--c": color } as CSSProperties}>
       <span>{name}</span>
       <b className="num">{value}</b>
-      <i className="cord" />
+      <i className="lines" />
     </div>
   )
 }
@@ -119,13 +119,15 @@ export default function Page() {
 
       <main id="top">
         <div className="wrap hero">
-          <h1>One brain for everything your company knows</h1>
-          <p className="sub">
-            Plug in your chat, email, tickets and docs. Ask anything, see the source behind every line, and it remembers what you approve.
-          </p>
-          <div className="cta">
-            <a className="btn pri lg" href="#run">Run it yourself</a>
-            <a className="btn sec lg" href={REPO}>View the code</a>
+          <div className="hero-h">
+            <h1>One brain for everything your company knows</h1>
+            <div>
+              <p className="sub">Plug in your chat, email, tickets and docs. Ask anything and see the source behind every line.</p>
+              <div className="cta">
+                <a className="btn pri lg" href="#run">Run it yourself</a>
+                <a className="btn sec lg" href={REPO}>View the code</a>
+              </div>
+            </div>
           </div>
           <Hero />
         </div>

@@ -18,8 +18,6 @@ const DemoDoc = dynamic(() => import("~/components/demo-doc").then((m) => m.Demo
   loading: () => <Skeleton rows={[92, 96, 70, 88, 94, 60]} />,
 })
 
-const LEFT: AppId[] = ["linear", "slack", "gmail", "hubspot", "fireflies"]
-const RIGHT: AppId[] = ["github", "jira", "confluence", "google_drive", "memory"]
 const STEP_ICON = { search: Search, lookup: Hash, read: FileText }
 
 const phone = () => window.innerWidth <= 960
@@ -46,19 +44,13 @@ function wait(ms: number, signal: AbortSignal) {
   })
 }
 
-/** The brain with a cord to every app, and a demo under it that lights the apps each answer reads. */
+/** The brain with lines running in from every app, and a demo under it that lights the apps each answer reads. */
 export function Hero() {
   const stage = useRef<HTMLElement>(null)
-  const play = useRef<HTMLElement>(null)
   const [canvas, brain] = useBrain(() => ({
-    size: (w) => (phone() ? Math.min(w * 0.8, 420) : Math.min(512, w * 0.44)),
-    at: () => (phone() ? [0.5, 0.46] : [0.47, 0.49]),
-    floor: 0.62,
-    onStem: (x) => play.current?.style.setProperty("--stem", `${x}px`),
-    cables: [...stage.current!.querySelectorAll<HTMLElement>("[data-app-tile]")].map((el) => {
-      const left = LEFT.includes(el.dataset.appTile as AppId)
-      return { app: el.dataset.appTile as AppId, el, side: () => (phone() ? (left ? "top" : "bottom") : left ? "left" : "right") }
-    }),
+    size: (w) => (phone() ? Math.min(w * 0.58, 320) : Math.min(420, w * 0.34)),
+    at: () => (phone() ? [0.56, 0.5] : [0.52, 0.49]),
+    from: [...stage.current!.querySelectorAll<HTMLElement>("[data-app-tile]")],
   }))
   const [turn, setTurn] = useState(TURNS[0])
   /** The step on screen while an answer plays. Null once the answer starts. */
@@ -144,7 +136,6 @@ export function Hero() {
   const LiveIcon = live ? STEP_ICON[live[0]] : Check
   const tile = (app: AppId) => (
     <button key={app} type="button" className="tile" data-app-tile={app} data-dim={(apps && !apps.includes(app)) || undefined}
-      style={{ "--c": COLOR[app] } as CSSProperties}
       onPointerEnter={(e) => {
         if (e.pointerType !== "mouse") return
         setHover(app)
@@ -156,21 +147,18 @@ export function Hero() {
         brain.pulse(app)
       }}>
       <AppLogo app={app} />
-      <span>
-        <b>{sourceName(app)}</b>
-        <small className="num">{app in COUNTS ? `${COUNTS[app as keyof typeof COUNTS].toLocaleString("en-US")} docs` : "What you approve"}</small>
-      </span>
+      <b>{sourceName(app)}</b>
+      <small className="num">{app in COUNTS ? COUNTS[app as keyof typeof COUNTS].toLocaleString("en-US") : "approved"}</small>
     </button>
   )
 
   return (
     <>
-      <section className="stage" ref={stage} aria-label="The brain, with an app on every cord">
+      <section className="stage" ref={stage} aria-label="The brain and the documents it reads from each app">
         <canvas ref={canvas} aria-hidden />
-        <div className="apps l">{LEFT.map(tile)}</div>
-        <div className="apps r">{RIGHT.map(tile)}</div>
+        <div className="apps">{APP_IDS.map(tile)}</div>
       </section>
-      <section className="play" ref={play} aria-label="Demo answers">
+      <section className="play" aria-label="Demo answers">
         <div className="play-a">
           <div className="ask-q" role="group" aria-label="Pick a question">
             {TURNS.map((t) => (
@@ -185,7 +173,7 @@ export function Hero() {
             {turn.answer.slice(0, shown).map(({ text }, i) => (
               <button key={text} type="button" className="claim in" aria-pressed={picked === i} onClick={() => pick(i)}
                 style={{ "--c": COLOR[sourceOf(turn, i)] } as CSSProperties}>
-                <i className="cord" />
+                <i className="lines" />
                 {text}
               </button>
             ))}

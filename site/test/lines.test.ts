@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
 
-import { winding } from "../lib/rope"
+import { winding } from "../lib/lines"
 
 it("winds through the box in even steps", () => {
   const points = winding(1200, 384, 12)

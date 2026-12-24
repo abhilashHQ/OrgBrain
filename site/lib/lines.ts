@@ -1,44 +1,26 @@
 export type Point = [x: number, y: number]
 
-/** Draws a braided cord through points spaced `spacing` px apart, from one point index to another. */
-export function rope(g: CanvasRenderingContext2D, points: Point[], width: number, color: string, from = 0, to = points.length - 1, spacing = 2) {
+/** Draws fine lines side by side along a path, from one point index to another. `width` covers all of them. */
+export function bundle(g: CanvasRenderingContext2D, points: Point[], width: number, color: string, from = 0, to = points.length - 1) {
   if (to <= from) return
-  const line = () => {
-    g.beginPath()
-    g.moveTo(...points[from])
-    for (let i = from + 1; i <= to; i++) g.lineTo(...points[i])
-  }
-  g.lineCap = g.lineJoin = "round"
-  line()
+  const lines = Math.max(2, Math.round(width / 4))
   g.strokeStyle = color
-  g.lineWidth = width
-  g.stroke()
-
-  g.lineWidth = 1.2
-  g.strokeStyle = "rgba(8,10,20,.3)"
+  g.lineWidth = 1.6
+  g.lineJoin = "round"
   g.beginPath()
-  const gap = Math.max(1, Math.round((width * 0.36) / spacing))
-  const half = width * 0.46
-  const lean = width * 0.26
-  for (let i = from + gap; i < to - 1; i += gap) {
-    const [x, y] = points[i]
-    const [nextX, nextY] = points[i + 1]
-    const length = Math.hypot(nextX - x, nextY - y) || 1
-    const tx = (nextX - x) / length
-    const ty = (nextY - y) / length
-    g.moveTo(x - ty * half - tx * lean, y + tx * half - ty * lean)
-    g.lineTo(x + tx * lean * 0.5, y + ty * lean * 0.5)
-    g.lineTo(x + ty * half - tx * lean, y - tx * half - ty * lean)
+  for (let line = 0; line < lines; line++) {
+    const off = (line / (lines - 1) - 0.5) * (width - 1.6)
+    for (let i = from; i <= to; i++) {
+      const [ax, ay] = points[Math.max(0, i - 1)]
+      const [bx, by] = points[Math.min(points.length - 1, i + 1)]
+      const length = Math.hypot(bx - ax, by - ay) || 1
+      const x = points[i][0] - ((by - ay) / length) * off
+      const y = points[i][1] + ((bx - ax) / length) * off
+      if (i === from) g.moveTo(x, y)
+      else g.lineTo(x, y)
+    }
   }
   g.stroke()
-
-  g.save()
-  g.translate(0, -width * 0.2)
-  g.strokeStyle = "rgba(255,255,255,.13)"
-  g.lineWidth = width * 0.4
-  line()
-  g.stroke()
-  g.restore()
 }
 
 /** Sizes the canvas to its box and returns a context that draws in CSS pixels. */

@@ -8,16 +8,16 @@ import { AppLogo } from "~/components/app-logo"
 import { COLOR } from "~/lib/colors"
 import { DEMO_DOCS } from "~/lib/demo"
 import { smooth, tween } from "~/lib/motion"
-import { along, context2d, rope } from "~/lib/rope"
+import { along, bundle, context2d } from "~/lib/lines"
 
 const OLD = { title: DEMO_DOCS.ttl24.title, date: "Feb 8, 2025", text: "Handshake tokens are single-use and TTL-limited (default 180s)." }
 const NEW = { title: DEMO_DOCS.ttl25.title, date: "Nov 3, 2025", text: "Handshake tokens now default to TTL 120 seconds (was 180s) due to replay-risk hardening." }
 
-/** The same question asked before and after a runbook was replaced. The cord runs to the one that holds. */
+/** The same question asked before and after a runbook was replaced. The lines run to the one that holds. */
 export function Versions() {
   const root = useRef<HTMLDivElement>(null)
   const [now, setNow] = useState(true)
-  /** 0 when the cord ends at the older runbook, 1 at the newer one. */
+  /** 0 when the lines end at the older runbook, 1 at the newer one. */
   const at = useRef(1)
 
   const draw = useCallback(() => {
@@ -30,7 +30,7 @@ export function Versions() {
     if (window.innerWidth <= 960) {
       const x = answer.left - origin.left + 40
       const top = Math.min(docs[0].top, docs[1].top)
-      rope(g, along(`M${x} ${answer.bottom - origin.top - 6}V${top - origin.top + 6}`), 14, COLOR.confluence)
+      bundle(g, along(`M${x} ${answer.bottom - origin.top - 6}V${top - origin.top + 6}`), 14, COLOR.confluence)
       return
     }
     const [older, newer] = docs.map((r) => r.top + r.height / 2 - origin.top)
@@ -39,7 +39,7 @@ export function Versions() {
     const x2 = docs[0].left - origin.left + 24
     const y2 = older + (newer - older) * at.current
     const bend = (x2 - x1) * 0.55
-    rope(g, along(`M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`), 18, COLOR.confluence)
+    bundle(g, along(`M${x1} ${y1}C${x1 + bend} ${y1} ${x2 - bend} ${y2} ${x2} ${y2}`), 18, COLOR.confluence)
   }, [])
 
   useEffect(() => {
