@@ -56,7 +56,7 @@ def test_search_tool_rejects_bad_k(k):
 
 def test_search_tool_rejects_unknown_source():
     with pytest.raises(ValueError, match="unknown source"):
-        search_tool(FakeBackend(), "q", sources=["notion"], scope=REDWOOD)
+        search_tool(FakeBackend(), "q", sources=["trello"], scope=REDWOOD)
 
 
 def test_search_tool_pages_with_offset():

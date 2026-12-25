@@ -5,6 +5,7 @@ class Source(StrEnum):
     CONFLUENCE = "confluence"
     JIRA = "jira"
     LINEAR = "linear"
+    NOTION = "notion"
     GITHUB = "github"
     SLACK = "slack"
     GMAIL = "gmail"
@@ -19,6 +20,7 @@ SOURCE_HELP = {
     Source.CONFLUENCE: "wiki pages: playbooks, PRDs, runbooks, policies, design docs",
     Source.JIRA: "tickets: IT, security and support incidents with root causes and resolutions",
     Source.LINEAR: "engineering issues and project tasks",
+    Source.NOTION: "workspace pages and database rows: notes, specs, plans, team wikis",
     Source.GITHUB: "pull requests and code changes",
     Source.SLACK: "team chat channel threads",
     Source.GMAIL: "email, mostly with customers, partners and vendors",

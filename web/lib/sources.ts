@@ -3,6 +3,7 @@ export const SOURCE_HELP: Record<string, string> = {
   confluence: "wiki pages: playbooks, prds, runbooks, policies, design docs",
   jira: "tickets: it, security and support incidents with root causes and resolutions",
   linear: "engineering issues and project tasks",
+  notion: "workspace pages and database rows: notes, specs, plans, team wikis",
   github: "pull requests and code changes",
   slack: "team chat channel threads",
   gmail: "email, mostly with customers, partners and vendors",
