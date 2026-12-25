@@ -30,3 +30,7 @@ With the Slack bot running, every human message in a channel the bot is in gets 
 
 A workspace admin connects them from the Connectors page with a token. See [notion.md](notion.md) and
 [linear.md](linear.md).
+
+## jira and confluence
+
+One connection covers both, with an Atlassian API token. See [atlassian.md](atlassian.md).
