@@ -325,12 +325,18 @@ func (api *notionAPI) document(ctx context.Context, item notionPage) (RawDoc, er
 	}
 	doc := RawDoc{ExternalID: item.ID, Title: title, URL: item.URL, UpdatedAt: item.LastEdited, Visibility: "workspace"}
 	err := api.blocks(ctx, item.ID, 0, &body)
-	if githubStatus(err, http.StatusNotFound) {
+	if notionUnreadable(err) {
 		doc.Err = err
 		return doc, nil
 	}
 	doc.Body = notionTruncate(strings.TrimRight(body.String(), "\n"))
 	return doc, err
+}
+
+// Notion answers 400 for block types the API withholds, such as AI blocks, and 404 for content that is not shared, such
+// as the original of a synced block. Neither gets better on retry.
+func notionUnreadable(err error) bool {
+	return githubStatus(err, http.StatusBadRequest) || githubStatus(err, http.StatusNotFound)
 }
 
 func (api *notionAPI) blocks(ctx context.Context, id string, depth int, body *strings.Builder) error {
@@ -361,7 +367,7 @@ func (api *notionAPI) blocks(ctx context.Context, id string, depth int, body *st
 			}
 			// Child pages and databases are synced as pages of their own.
 			if block.HasChildren && block.ID != "" && block.Type != "child_page" && block.Type != "child_database" {
-				if err := api.blocks(ctx, block.ID, depth+1, body); err != nil {
+				if err := api.blocks(ctx, block.ID, depth+1, body); err != nil && !notionUnreadable(err) {
 					return err
 				}
 				if body.Len() >= notionMaxBody {

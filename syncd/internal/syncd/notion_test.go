@@ -176,6 +176,43 @@ func TestNotionBackfill(t *testing.T) {
 	}
 }
 
+func TestNotionUnreadableBlocks(t *testing.T) {
+	nested := 400
+	n := testNotion(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/search":
+			fmt.Fprintf(w, `{"results":[%s,%s],"has_more":false}`,
+				notionPageJSON("mixed", "2026-01-02T00:00:00.000Z", ""), notionPageJSON("withheld", "2026-01-01T00:00:00.000Z", ""))
+		case "/v1/blocks/mixed/children":
+			fmt.Fprint(w, `{"results":[
+  {"id":"p1","type":"paragraph","paragraph":{"rich_text":[{"plain_text":"before"}]}},
+  {"id":"ai","type":"unsupported","has_children":true,"unsupported":{}},
+  {"id":"synced","type":"synced_block","has_children":true,"synced_block":{}},
+  {"id":"p2","type":"paragraph","paragraph":{"rich_text":[{"plain_text":"after"}]}}
+],"has_more":false}`)
+		case "/v1/blocks/ai/children":
+			w.WriteHeader(nested)
+			fmt.Fprint(w, `{"object":"error","code":"validation_error"}`)
+		case "/v1/blocks/synced/children":
+			w.WriteHeader(404)
+			fmt.Fprint(w, `{"object":"error","code":"object_not_found"}`)
+		case "/v1/blocks/withheld/children":
+			w.WriteHeader(400)
+			fmt.Fprint(w, `{"object":"error","code":"validation_error"}`)
+		default:
+			t.Error(r.URL)
+		}
+	})
+	changes, next := notionFetch(t, n, Cursor{Lane: backfill})
+	if len(changes) != 2 || changes[0].doc.Err != nil || changes[0].doc.Body != "before\nafter" || changes[1].doc.Err == nil || !next.Done {
+		t.Fatal(changes, next)
+	}
+	nested = 502
+	if _, err := n.Sync(t.Context(), notionToken, Cursor{Lane: backfill}, &page{}); err == nil {
+		t.Fatal("an outage dropped part of a page")
+	}
+}
+
 func TestNotionBodyCap(t *testing.T) {
 	long := strings.Repeat("é", 70<<10)
 	calls := 0
