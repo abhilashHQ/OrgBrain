@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from orgbrain.slack.bot import build_app, answer_in_thread, memory_blocks, strip_mention
+from orgbrain.slack.bot import answer_in_thread, build_app, memory_blocks, strip_mention
 
 
 @pytest.fixture
