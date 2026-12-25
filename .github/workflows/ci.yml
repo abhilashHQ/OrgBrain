@@ -15,6 +15,31 @@ jobs:
       - run: uv sync --frozen --extra app --group dev
       - run: uv run --no-sync pytest tests/orgbrain -q
 
+  syncd:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: orgbrain
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      ORGBRAIN_TEST_DATABASE_URL: postgres://postgres:orgbrain@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.5"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: syncd/go.mod
+          cache-dependency-path: syncd/go.sum
+      - run: uv sync --frozen --extra app --extra mcp
+      - run: go vet -tags integration ./... && go test -tags integration ./...
+        working-directory: syncd
+
   web:
     runs-on: ubuntu-latest
     defaults:
