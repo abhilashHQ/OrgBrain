@@ -65,7 +65,7 @@ func (e *engine) claim(ctx context.Context) (lease, error) {
             WHERE s.next_run_at <= now() AND (s.lease_expires_at IS NULL OR s.lease_expires_at < now())
               AND c.status = 'active' AND ($1 OR s.lane = 'incremental')
               -- A stale backfill must never restore a concurrent removal or ACL change.
-              AND (c.kind NOT IN ('gmail','google_drive','github','github_pat','notion','linear') OR NOT EXISTS (
+              AND (c.kind NOT IN ('gmail','google_drive','github','github_pat','notion','linear','atlassian') OR NOT EXISTS (
                   SELECT 1 FROM sync_state other WHERE other.connection_id=c.id
                   AND other.lane<>s.lane AND other.lease_expires_at>=now()))
             ORDER BY (s.lane = 'incremental') DESC, s.next_run_at
@@ -120,7 +120,7 @@ func (e *engine) fetch(ctx context.Context, job lease, changes *page) (Cursor, e
 			}
 		}
 	}()
-	cursor := Cursor{ConnectionID: job.id, Lane: job.lane, Position: job.cursor.Position}
+	cursor := Cursor{ConnectionID: job.id, Lane: job.lane, Position: job.cursor.Position, Config: job.config}
 	if isGitHub(job.kind) {
 		cursor.github = &githubPage{}
 		if err := json.Unmarshal(job.config, &cursor.github.config); err != nil {
@@ -135,7 +135,7 @@ func (e *engine) fetch(ctx context.Context, job lease, changes *page) (Cursor, e
 			}
 		}
 	}
-	if (job.kind == "notion" || job.kind == "linear") && job.lane == backfill {
+	if (job.kind == "notion" || job.kind == "linear" || job.kind == "atlassian") && job.lane == backfill {
 		cursor.missing = e.missingDocs(job)
 		if job.kind == "notion" {
 			cursor.stored = e.storedTimes(job)

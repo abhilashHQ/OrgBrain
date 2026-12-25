@@ -26,6 +26,8 @@ const (
 type AccountInfo struct {
 	Label               string
 	IncrementalPosition json.RawMessage
+	// Non-secret settings shared by both lanes, refreshed on reconnect. Nil keeps what is stored.
+	Config json.RawMessage
 }
 
 type OAuthConnector interface {
@@ -70,6 +72,7 @@ type Cursor struct {
 	ConnectionID string
 	Lane         string
 	Position     json.RawMessage
+	Config       json.RawMessage
 	Done         bool
 	More         bool // Continue a multi-page poll before waiting for the next interval.
 	slack        *slackPage
@@ -96,9 +99,16 @@ type RawDoc struct {
 	Visibility                           string
 	Principals                           []string
 	Meta                                 map[string]any
+	// Set when one connection feeds several sources. Empty means the connection kind.
+	Source string
 	// A permanent per-item error advances the page without losing the failed ID.
 	Err error
 }
+
+// syncNote is a doc error whose text is safe to store in sync_errors.
+type syncNote string
+
+func (n syncNote) Error() string { return string(n) }
 
 type Emitter interface {
 	Upsert(RawDoc) error

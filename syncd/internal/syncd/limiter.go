@@ -19,6 +19,7 @@ type policy struct {
 // (see googleAPI.cost) against a default of 6,000 units per user per minute, so any 60 s window here stays under it
 // (90*60 + 100 burst = 5,500).
 var policies = map[string]policy{
+	"atlassian":    {rate: 5, burst: 10},
 	"github":       {rate: 1, burst: 10},
 	"gmail":        {rate: 90, burst: 100},
 	"google_drive": {rate: 10, burst: 10},

@@ -218,6 +218,7 @@ function AccountRow({ account, configured, reload, reconnect }: {
           </Popover.Root>
         ) : null}
       </div>
+      {account.note ? <p className="ob-meta mt-1">{account.note}</p> : null}
       {account.last_error ? <p className="mt-1 text-[12px] text-ob-error-ink">{account.last_error}</p> : null}
       {canManage && !needsAuth && connectorApp(account.kind) === "github" ? (
         <RepoPicker id={account.id} reload={reload} />

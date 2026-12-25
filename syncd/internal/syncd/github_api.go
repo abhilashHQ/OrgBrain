@@ -179,21 +179,28 @@ func (api *githubAPI) listPage(ctx context.Context, path string, result any) (st
 	if err != nil {
 		return "", err
 	}
+	link := nextLink(headers)
+	if link == "" {
+		return "", nil
+	}
+	next, err := url.Parse(link)
+	// Follow the vendor's path and query only, never forward a token to a Link host.
+	if err != nil || !strings.HasPrefix(next.Path, "/") || next.RequestURI() == path {
+		return "", errGitHubResponse
+	}
+	return next.RequestURI(), nil
+}
+
+func nextLink(headers http.Header) string {
 	for _, line := range headers.Values("Link") {
 		for _, link := range strings.Split(line, ",") {
 			target, rel, _ := strings.Cut(link, ";")
-			if strings.TrimSpace(rel) != `rel="next"` {
-				continue
+			if strings.TrimSpace(rel) == `rel="next"` {
+				return strings.Trim(strings.TrimSpace(target), "<>")
 			}
-			next, err := url.Parse(strings.Trim(strings.TrimSpace(target), "<>"))
-			// Follow the vendor's path and query only, never forward a token to a Link host.
-			if err != nil || !strings.HasPrefix(next.Path, "/") || next.RequestURI() == path {
-				return "", errGitHubResponse
-			}
-			return next.RequestURI(), nil
 		}
 	}
-	return "", nil
+	return ""
 }
 
 func githubList[T any](ctx context.Context, api *githubAPI, path string) ([]T, error) {

@@ -115,7 +115,7 @@ func (e *engine) finish(ctx context.Context, intent connectIntent, creds json.Ra
 	if intent.Scope == "personal" {
 		result.OwnerUserID = &intent.UserID
 	}
-	return e.saveConnection(ctx, result, &intent.UserID, creds, account.IncrementalPosition)
+	return e.saveConnection(ctx, result, &intent.UserID, creds, account)
 }
 
 func (e *engine) connect(w http.ResponseWriter, r *http.Request) {

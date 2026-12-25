@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -114,9 +115,14 @@ func (job lease) apply(ctx context.Context, tx pgx.Tx, item change, hashes map[s
 			externalID = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(externalID)))
 		}
 		slog.Warn("skipping failed document", "connection", job.id, "external_id", externalID)
+		message := "invalid or unavailable document"
+		var note syncNote
+		if errors.As(doc.Err, &note) {
+			message = string(note)
+		}
 		_, err := tx.Exec(ctx, `
-            INSERT INTO sync_errors(connection_id,external_id,message) VALUES ($1,$2,'invalid or unavailable document')
-            ON CONFLICT(connection_id,external_id) DO UPDATE SET updated_at=now()`, job.id, externalID)
+            INSERT INTO sync_errors(connection_id,external_id,message) VALUES ($1,$2,$3)
+            ON CONFLICT(connection_id,external_id) DO UPDATE SET message=excluded.message,updated_at=now()`, job.id, externalID, message)
 		return "failed", err
 	}
 	if item.deleted {
@@ -133,7 +139,9 @@ func (job lease) apply(ctx context.Context, tx pgx.Tx, item change, hashes map[s
 	}
 	hashes[doc.ExternalID] = hash
 	source := job.kind
-	if isGitHub(source) {
+	if doc.Source != "" {
+		source = doc.Source
+	} else if isGitHub(source) {
 		source = "github"
 	}
 	_, err := tx.Exec(ctx, `
