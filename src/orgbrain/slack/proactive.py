@@ -49,7 +49,8 @@ async def consider(event, client, api, triage, budget, channel_name: str, recent
     thread_ts = event.get("thread_ts") or event["ts"]
     answer = None
     async for name, data in api.ask(channel_turn_message(channel_name, recent, text),
-                                    conversation_id(event["channel"], thread_ts), user_id, cache=False):
+                                    conversation_id(event["channel"], thread_ts), user_id, cache=False,
+                                    channel=event["channel"]):
         if name == "answer":
             answer = data
         elif name == "error":

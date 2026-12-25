@@ -27,11 +27,23 @@ class Caller:
     role: str
     acting_as: str | None = None
 
+    @property
+    def principal(self) -> str:
+        return f"user:{self.user_id}"
+
 
 @dataclass(frozen=True)
 class SlackCaller:
     user_id: str | None
     workspace_id: str
+    channel: str | None = None  # None only in a DM
+
+    @property
+    def principal(self) -> str | None:
+        # Everyone in a channel reads the answer, so it draws on what the channel can see, not the asker.
+        if self.channel:
+            return f"slack:{self.channel}"
+        return f"user:{self.user_id}" if self.user_id else None
 
 
 def token_hash(token: str) -> str:
@@ -147,7 +159,7 @@ async def turn_caller(request: Request) -> Caller | SlackCaller:
                 raise HTTPException(401, "invalid Slack operation")
             if request.url.path == "/api/ask" and ticket["conversation_id"] != (await request.json()).get("conversation_id"):
                 raise HTTPException(401, "invalid Slack thread")
-            return SlackCaller(ticket["user_id"], ticket["workspace_id"])
+            return SlackCaller(ticket["user_id"], ticket["workspace_id"], ticket["channel"])
     return await require_caller(request)
 
 

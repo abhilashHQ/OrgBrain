@@ -35,12 +35,12 @@ def memory_blocks(memory_id: int, fact: str) -> list[dict]:
 
 
 async def answer_in_thread(client, api, channel: str, thread_ts: str, text: str, user_id: str | None,
-                           min_interval: float = 1.0) -> dict | None:
+                           min_interval: float = 1.0, *, dm: bool = False) -> dict | None:
     start = time.perf_counter()
     status = await client.chat_postMessage(channel=channel, thread_ts=thread_ts, text="Looking into it...")
     log.info("status posted in %s %s after %.1fs", channel, thread_ts, time.perf_counter() - start)
     try:
-        answer = await _stream_answer(client, api, channel, thread_ts, text, user_id, min_interval, status["ts"])
+        answer = await _stream_answer(client, api, channel, thread_ts, text, user_id, min_interval, status["ts"], dm)
         if answer is not None:
             log.info("%s in %s %s after %.1fs", "answer from cache" if answer.get("from_cache") else "codex call: full turn",
                      channel, thread_ts, time.perf_counter() - start)
@@ -51,10 +51,11 @@ async def answer_in_thread(client, api, channel: str, thread_ts: str, text: str,
         return None
 
 
-async def _stream_answer(client, api, channel, thread_ts, text, user_id, min_interval, status_ts) -> dict | None:
+async def _stream_answer(client, api, channel, thread_ts, text, user_id, min_interval, status_ts, dm) -> dict | None:
     status = {"ts": status_ts}
     lines, last, answer, proposals, facts = [], 0.0, None, [], []
-    async for name, data in api.ask(text, conversation_id(channel, thread_ts), user_id):
+    async for name, data in api.ask(text, conversation_id(channel, thread_ts), user_id,
+                                    channel=None if dm else channel):
         if name == "step":
             if data.get("tool") == "propose_memory" and data.get("kind") == "tool_call":
                 facts.append(data.get("arguments", {}).get("fact", ""))
@@ -106,7 +107,7 @@ def build_app(settings, api, sessions=None, on_channel_message=None):
             return
         if event.get("channel_type") == "im":
             await answer_in_thread(client, api, event["channel"], event.get("thread_ts") or event["ts"],
-                                   event["text"], users.get(event.get("user")))
+                                   event["text"], users.get(event.get("user")), dm=True)
         else:
             await on_channel_message(event, client)
 

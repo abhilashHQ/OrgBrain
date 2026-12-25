@@ -13,9 +13,9 @@ from sqlalchemy import select
 
 from api_helpers import FakeRuntime, app_for, ask_events, client
 from orgbrain.runner import RUN_TIMEOUT, run_token
-from orgbrain.auth import session_data
+from orgbrain.auth import SlackCaller, session_data
 from orgbrain.cache import SemanticCache
-from orgbrain.db import Document, Membership, Outbox, User, Workspace, upsert_document
+from orgbrain.db import Conversation, Document, Membership, Outbox, User, Workspace, upsert_document
 from orgbrain.docs import DocReader
 from orgbrain.fts import PhraseIndex, build, ensure_live
 from orgbrain.index_writer import IndexWriter, NewDoc
@@ -256,7 +256,7 @@ async def test_slack_run_tokens_and_thread_sessions_follow_the_current_participa
     async with client(app, signed_in=False) as c:
         slack = OrgbrainApi("http://t", redis, "team", c)
         for user in ("alice", None, "bob", "alice"):
-            events = [event async for event in slack.ask("question", "thread", user)]
+            events = [event async for event in slack.ask("question", "thread", user, channel=None)]
             assert events[-1][0] == "done"
             data, ttl = seen[-1]
             principals = ["ws:team"] + ([f"user:{user}"] if user else [])
@@ -264,4 +264,60 @@ async def test_slack_run_tokens_and_thread_sessions_follow_the_current_participa
             assert RUN_TIMEOUT + 59 <= ttl <= RUN_TIMEOUT + 60
             assert not await redis.keys("run:*")
     assert runtime.sessions == [None, None, None, "sess-1"]
+    await store.sessions.kw["bind"].dispose()
+
+
+@pytest.mark.anyio
+async def test_a_slack_channel_never_searches_with_the_askers_private_access(corpus):
+    writer, search, docs = corpus
+    for doc in (
+        NewDoc("wiki", "notion", "wiki", "rollback for everyone", "team", ["ws:team"]),
+        NewDoc("mail", "gmail", "mail", "rollback in alice's inbox", "team", ["user:alice"]),
+        NewDoc("ops", "slack", "ops", "rollback in private ops", "team", ["user:alice", "user:bob", "slack:P1"]),
+        NewDoc("hr", "slack", "hr", "rollback in private hr", "team", ["user:alice", "slack:P2"]),
+    ):
+        writer.upsert(doc)
+    seen = {}
+    for name, caller in {"public": SlackCaller("alice", "team", "C1"), "ops": SlackCaller("alice", "team", "P1"),
+                         "unmapped": SlackCaller(None, "team", "P1"), "dm": SlackCaller("alice", "team")}.items():
+        scope = Scope.from_caller(caller)
+        found = {hit.doc_id for hit in search.search("rollback", None, 10, scope=scope)}
+        assert found == {hit.doc_id for hit in search.lookup("rollback", None, 10, scope=scope)}
+        assert found == docs.has(["wiki", "mail", "ops", "hr"], scope=scope)
+        assert (search.read_doc("mail", scope=scope) is not None) == (name == "dm")
+        seen[name] = found
+    assert seen == {"public": {"wiki"}, "ops": {"wiki", "ops"}, "unmapped": {"wiki", "ops"}, "dm": {"wiki", "mail", "ops", "hr"}}
+
+
+@pytest.mark.anyio
+async def test_a_channel_thread_is_shared_there_and_cannot_be_continued_from_the_web():
+    scopes = []
+
+    class Inspect(FakeRuntime):
+        async def run(self, message, session_id=None, *, run_token):
+            scopes.append(json.loads(await redis.get(f"run:{run_token}")))
+            async for event in super().run(message, session_id, run_token=run_token):
+                yield event
+
+    runtime = Inspect()
+    app, store = await app_for(runtime)
+    redis = app.state.redis
+    async with store.sessions() as session:
+        me = await session.scalar(select(Membership).limit(1))
+    async with client(app) as c:
+        slack = OrgbrainApi("http://t", redis, me.workspace_id, c)
+        ids = set()
+        for user in (me.user_id, "bob", None):
+            events = [event async for event in slack.ask("question", "thread", user, channel="C1")]
+            assert events[-1][0] == "done"
+            ids.add(events[-2][1]["conversation_id"])
+        [cid] = ids
+        assert [scope["principals"] for scope in scopes] == [[f"ws:{me.workspace_id}", "slack:C1"]] * 3
+        assert [scope["user_id"] for scope in scopes] == [me.user_id, "bob", None]
+        assert runtime.sessions == [None, "sess-1", "sess-1"]
+        async with store.sessions() as session:
+            assert (await session.get(Conversation, cid)).user_id is None
+        assert cid not in [row["id"] for row in (await c.get("/api/conversations")).json()]
+        assert (await c.get(f"/api/conversations/{cid}")).status_code == 404
+        assert (await c.post("/api/ask", json={"message": "x", "conversation_id": cid})).status_code == 404
     await store.sessions.kw["bind"].dispose()

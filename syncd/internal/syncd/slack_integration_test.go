@@ -65,7 +65,7 @@ func TestSlackConnectAndIdentities(t *testing.T) {
 	f.runLane(t, incremental)
 	f.check(t, `SELECT user_id='alice' AND email='jia@example.org' FROM identities WHERE provider='slack' AND external_id='U1'`)
 	f.check(t, `SELECT user_id IS NULL AND email='unknown@example.org' FROM identities WHERE provider='slack' AND external_id='U2'`)
-	f.check(t, `SELECT visibility='acl' AND principals=ARRAY['user:alice'] FROM documents WHERE external_id='P1:1700000000.123456'`)
+	f.check(t, `SELECT visibility='acl' AND principals=ARRAY['user:alice','slack:P1'] FROM documents WHERE external_id='P1:1700000000.123456'`)
 	mapped.Store(false)
 	f.runLane(t, backfill)
 	f.check(t, `SELECT message='no mapped members' FROM sync_errors WHERE external_id='P1'`)
@@ -74,6 +74,6 @@ func TestSlackConnectAndIdentities(t *testing.T) {
         UPDATE sync_state SET next_run_at=now() WHERE lane='incremental'`)
 	f.runLane(t, incremental)
 	f.check(t, `SELECT user_id='bob' FROM identities WHERE provider='slack' AND external_id='U2'`)
-	f.check(t, `SELECT deleted_at IS NULL AND principals=ARRAY['user:bob'] FROM documents WHERE external_id='P1:1700000000.123456'`)
+	f.check(t, `SELECT deleted_at IS NULL AND principals=ARRAY['user:bob','slack:P1'] FROM documents WHERE external_id='P1:1700000000.123456'`)
 	f.check(t, `SELECT count(*)=0 FROM sync_errors WHERE external_id='P1'`)
 }

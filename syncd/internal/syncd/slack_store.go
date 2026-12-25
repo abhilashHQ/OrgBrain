@@ -66,6 +66,8 @@ func (data *slackPage) prepare(ctx context.Context, tx pgx.Tx, job lease, change
 		// The bot can lose access between history and a replies call.
 		*changes = nil
 	} else if data.channel.Private {
+		// Lets the bot answer in this channel from its own threads without borrowing a member's access.
+		principals = append(principals, "slack:"+channel)
 		for i := range *changes {
 			(*changes)[i].doc.Principals = principals
 		}

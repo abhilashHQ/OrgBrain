@@ -43,6 +43,11 @@ docker compose --profile slack up -d slack
 The seeder creates six channels (#incidents, #eng-runtime, #eng-releases, #eng-platform, #support, #customer-success) and posts 180 Redwood
 threads under each speaker's name, which takes about half an hour. `orgbrain-slack unseed` deletes them again.
 
+In a channel the bot searches only what everyone there may see: workspace-wide documents and, in a private channel,
+that channel's own threads. It never uses the asker's Gmail, Drive or other private channels, even when they ask. Group
+DMs count as channels. In a one-to-one DM it searches everything the person can see. Channel threads don't show up in
+anyone's chat list in the web app.
+
 The bot answers mentions and DMs with a status message it edits as it searches, then the answer with numbered sources.
 Ask it to remember something and admins get Approve and Reject buttons. It joins conversations on its own
 when it has something to add, under an hourly budget

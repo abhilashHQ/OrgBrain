@@ -32,7 +32,7 @@ async def test_ask_follows_the_stream_with_a_fresh_ticket():
 
     http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://t")
     api = OrgbrainApi("http://t", fakeredis.aioredis.FakeRedis(), "redwood", http)
-    events = [e async for e in api.ask("q", "c1", user_id="monica.patel", cache=False)]
+    events = [e async for e in api.ask("q", "c1", user_id="monica.patel", cache=False, channel="C1")]
     assert events == [("answer", {"text": "ok"})] and len(calls) == 2
     assert calls[0].headers["authorization"] != calls[1].headers["authorization"]
     assert json.loads(calls[0].content) == {"message": "q", "conversation_id": "c1", "cache": False}

@@ -290,7 +290,7 @@ async def test_cache_is_scoped_and_slack_keeps_mapped_ids():
         api = OrgbrainApi("http://t", app.state.redis, team, c)
         async with store.sessions.begin() as s:
             s.add(Person(id="mapped", name="Sam", is_admin=True, workspace_id=team))
-        events = [event async for event in api.ask("ask", "thread", "mapped")]
+        events = [event async for event in api.ask("ask", "thread", "mapped", channel=None)]
         assert events[-1][0] == "done"
         thread_id = events[-2][1]["conversation_id"]
         async with store.sessions() as s:
@@ -331,7 +331,7 @@ async def test_mcp_proposal_uses_the_active_slack_or_browser_caller():
         async with store.sessions.begin() as s:
             s.add(Person(id="sam", name="Sam", is_admin=True, workspace_id=team))
         slack = OrgbrainApi("http://t", app.state.redis, team, c)
-        events = [event async for event in slack.ask("remember", "thread", "sam", cache=False)]
+        events = [event async for event in slack.ask("remember", "thread", "sam", cache=False, channel="C1")]
         assert events[-1][0] == "done"
         proposal = (await c.get("/api/memories")).json()[0]
         assert proposal["proposed_by"] == "sam"

@@ -1,6 +1,8 @@
+from types import SimpleNamespace
+
 import pytest
 
-from orgbrain.slack.bot import answer_in_thread, memory_blocks, strip_mention
+from orgbrain.slack.bot import build_app, answer_in_thread, memory_blocks, strip_mention
 
 
 @pytest.fixture
@@ -29,7 +31,7 @@ class FakeApi:
     def __init__(self, events):
         self.events, self.asked = events, []
 
-    async def ask(self, message, conversation_id, user_id=None, cache=True):
+    async def ask(self, message, conversation_id, user_id=None, cache=True, *, channel):
         self.asked.append((message, conversation_id, user_id, cache))
         for e in self.events:
             yield e
@@ -66,7 +68,7 @@ async def test_error_event_is_shown_not_swallowed():
 
 
 class DownApi:
-    async def ask(self, message, conversation_id, user_id=None, cache=True):
+    async def ask(self, message, conversation_id, user_id=None, cache=True, *, channel):
         raise ConnectionError("api unreachable")
         yield
 
@@ -76,3 +78,36 @@ async def test_unreachable_api_replaces_the_status_with_the_error():
     client = FakeClient()
     assert await answer_in_thread(client, DownApi(), "C1", "1.0", "q", None, min_interval=0) is None
     assert "api unreachable" in [kw for k, kw in client.calls if k == "update"][-1]["text"]
+
+
+@pytest.mark.anyio
+async def test_only_a_direct_message_is_asked_with_personal_access(monkeypatch):
+    import slack_bolt.async_app
+
+    handlers, channels = {}, []
+
+    class App:
+        def __init__(self, token):
+            pass
+
+        def event(self, name):
+            return lambda fn: handlers.setdefault(name, fn)
+
+        action = event
+
+    class Api:
+        async def ask(self, *args, channel, **kwargs):
+            channels.append(channel)
+            yield "answer", {"text": "ok", "citations": []}
+
+    async def watch(event, client):
+        pass
+
+    monkeypatch.setattr(slack_bolt.async_app, "AsyncApp", App)
+    monkeypatch.setenv("ORGBRAIN_SLACK_BOT_TOKEN", "xoxb-test")
+    build_app(SimpleNamespace(slack_user_map=lambda: {"U1": "alice"}), Api(), on_channel_message=watch)
+    event = {"channel": "C1", "ts": "1.0", "text": "<@U0BOT> q", "user": "U1"}
+    await handlers["app_mention"](event, FakeClient())
+    for kind in ("mpim", "im"):
+        await handlers["message"]({**event, "channel": "D1", "text": "q", "channel_type": kind}, FakeClient(), {"bot_user_id": "U0BOT"})
+    assert channels == ["C1", None]

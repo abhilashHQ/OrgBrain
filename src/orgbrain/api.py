@@ -187,7 +187,7 @@ def create_app(store: ConversationStore, memories=None, people=None,
     async def ask(req: AskRequest, caller: TurnCaller):
         slack = isinstance(caller, SlackCaller)
         scope = Scope.from_caller(caller)
-        # Participants in one Slack thread can have different private search histories.
+        # A channel thread is one conversation for everyone in it. DMs differ by person.
         cid = req.conversation_id or uuid.uuid4().hex
         if slack:
             cid = token_hash(json.dumps([scope.workspace_id, scope.principals, cid]))[:32]

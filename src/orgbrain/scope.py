@@ -13,8 +13,8 @@ class Scope:
     @classmethod
     def from_caller(cls, caller: "Caller | SlackCaller") -> "Scope":
         principals = [f"ws:{caller.workspace_id}"]
-        if caller.user_id:
-            principals.append(f"user:{caller.user_id}")
+        if caller.principal:
+            principals.append(caller.principal)
         return cls(caller.workspace_id, tuple(principals))
 
     @classmethod

@@ -90,7 +90,9 @@ async def answer(store, redis, rt, run, job, cache, embed, docs):
     scope = Scope.from_payload(job["scope"])
     person_id, who = job["person_id"], job["who"]
     existing = await store.owned(cid, run.user_id, run.workspace_id, slack=run.slack)
-    owner = existing.user_id if existing else run.user_id
+    # A channel thread belongs to nobody. Its asker could otherwise continue it from the web app and pull private
+    # documents into a session the channel resumes.
+    owner = run.user_id if f"user:{run.user_id}" in scope.principals else None
     use_cache = cache is not None and embed is not None and job["cache"]
     qvec = await asyncio.to_thread(embed, run.question) if use_cache else None
     hit = None

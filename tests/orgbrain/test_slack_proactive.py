@@ -43,7 +43,7 @@ class Api:
     def __init__(self, text):
         self.text, self.asked = text, []
 
-    async def ask(self, message, conversation_id, user_id=None, cache=True):
+    async def ask(self, message, conversation_id, user_id=None, cache=True, *, channel):
         self.asked.append(cache)
         yield "answer", {"text": self.text, "citations": []}
 
@@ -77,7 +77,7 @@ async def test_triage_no_means_no_agent_turn():
 
 
 class FailingApi(Api):
-    async def ask(self, message, conversation_id, user_id=None, cache=True):
+    async def ask(self, message, conversation_id, user_id=None, cache=True, *, channel):
         self.asked.append(cache)
         yield "error", {"message": "codex turn failed: usage limit"}
 

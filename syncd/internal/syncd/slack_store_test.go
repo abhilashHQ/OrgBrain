@@ -65,7 +65,7 @@ func TestSlackPrivateMembers(t *testing.T) {
 	changes := page{raw}
 	tx := &slackTestTx{principals: []string{"user:alice", "user:bob"}}
 	if err := data.prepare(t.Context(), tx, job, &changes); err != nil || len(changes) != 1 ||
-		!slices.Equal(changes[0].doc.Principals, tx.principals) || !job.prepare(&changes[0].doc) {
+		!slices.Equal(changes[0].doc.Principals, []string{"user:alice", "user:bob", "slack:C2"}) || !job.prepare(&changes[0].doc) {
 		t.Fatal(changes, err)
 	}
 	tx = &slackTestTx{left: []string{"C2:old"}}
