@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Notion and Linear rerun the backfill weekly as a full listing. A listing is not a complete inventory, so a stored
+// Notion, Linear and Atlassian rerun the backfill weekly as a full listing. A listing is not a complete inventory, so a stored
 // doc it missed is deleted only once the vendor confirms the item itself is gone.
 type sweepPage struct{}
 
@@ -21,6 +21,12 @@ func (data *sweepPage) prepare(ctx context.Context, tx pgx.Tx, job lease) error 
 	return err
 }
 
+// rejected reports a vendor refusal that a retry will not change.
+func rejected(err error) bool {
+	var vendor *VendorError
+	return errors.As(err, &vendor) && vendor.Status >= 400 && vendor.Status < 500 && vendor.Status != 429
+}
+
 const verifyBatch = 25
 
 // verifyMissing checks the next batch of ids. A rejected lookup is noted in sync_errors and the doc kept; rate
@@ -29,12 +35,11 @@ func verifyMissing(ctx context.Context, pending *[]string, emit Emitter, gone fu
 	batch := (*pending)[:min(verifyBatch, len(*pending))]
 	for _, id := range batch {
 		removed, err := gone(ctx, id)
-		var vendor *VendorError
 		switch {
 		case err == nil && removed:
 			err = emit.Delete(id)
 		case err == nil:
-		case errors.As(err, &vendor) && vendor.Status >= 400 && vendor.Status < 500 && vendor.Status != 429:
+		case rejected(err):
 			err = emit.Upsert(RawDoc{ExternalID: id, Err: err})
 		}
 		if err != nil {

@@ -29,6 +29,7 @@ type connection struct {
 	LastError          *string               `json:"last_error"`
 	DocsCount          int64                 `json:"docs_count"`
 	SkippedUnsupported int64                 `json:"skipped_unsupported"`
+	Note               string                `json:"note,omitempty"`
 	Lanes              map[string]laneStatus `json:"lanes"`
 	CreatedAt          time.Time             `json:"created_at"`
 }
@@ -133,7 +134,7 @@ func (e *engine) create(w http.ResponseWriter, r *http.Request) {
 	result, err := e.saveConnection(ctx, connection{
 		WorkspaceID: input.WorkspaceID, Kind: input.Kind, Scope: input.Scope,
 		OwnerUserID: input.OwnerUserID, AccountLabel: input.AccountLabel,
-	}, nil, input.Creds, account.IncrementalPosition)
+	}, nil, input.Creds, account)
 	if err != nil {
 		databaseError(w, err)
 		return
@@ -145,13 +146,14 @@ const connectionQuery = `
         SELECT c.id,c.workspace_id,c.kind,c.scope,c.owner_user_id,c.account_label,c.status,c.last_error,
                (SELECT count(*) FROM documents WHERE connection_id=c.id AND deleted_at IS NULL),
                coalesce(sum((s.cursor->>'skipped_unsupported')::bigint),0)::bigint,
+               coalesce(c.config->>'note',''),
                jsonb_object_agg(s.lane,jsonb_build_object('last_ok_at',s.last_ok_at,'next_run_at',s.next_run_at)),
                c.created_at
         FROM connections c JOIN sync_state s ON s.connection_id=c.id
         WHERE c.workspace_id=$1 AND ($2::text IS NULL OR c.id=$2)
         GROUP BY c.id ORDER BY c.created_at,c.id`
 
-func (e *engine) saveConnection(ctx context.Context, result connection, creator *string, creds, initialPosition json.RawMessage) (connection, error) {
+func (e *engine) saveConnection(ctx context.Context, result connection, creator *string, creds json.RawMessage, account AccountInfo) (connection, error) {
 	reconnect := result.ID != ""
 	if !reconnect {
 		result.ID = rand.Text()
@@ -170,19 +172,24 @@ func (e *engine) saveConnection(ctx context.Context, result connection, creator 
 			}
 		}
 		if reconnect {
+			var productsChanged bool
 			if err := tx.QueryRow(ctx, `
-                UPDATE connections SET account_label=$6, creds_ciphertext=$7, status='active', last_error=NULL
-                WHERE id=$1 AND workspace_id=$2 AND kind=$3 AND scope=$4 AND owner_user_id IS NOT DISTINCT FROM $5
-                  AND (kind NOT IN ('gmail','google_drive') OR lower(account_label)=lower($6))
-                RETURNING created_at`, result.ID, result.WorkspaceID, result.Kind, result.Scope, result.OwnerUserID,
-				result.AccountLabel, ciphertext).Scan(&result.CreatedAt); err != nil {
+                WITH old AS (SELECT id,config FROM connections WHERE id=$1 FOR UPDATE)
+                UPDATE connections c SET account_label=$6, creds_ciphertext=$7, status='active', last_error=NULL,
+                    config=coalesce($8::jsonb,c.config)
+                FROM old WHERE c.id=old.id AND workspace_id=$2 AND kind=$3 AND scope=$4 AND owner_user_id IS NOT DISTINCT FROM $5
+                  AND (kind NOT IN ('gmail','google_drive','atlassian') OR lower(account_label)=lower($6))
+                RETURNING created_at, c.config->'products' IS DISTINCT FROM old.config->'products'`, result.ID, result.WorkspaceID, result.Kind, result.Scope, result.OwnerUserID,
+				result.AccountLabel, ciphertext, account.Config).Scan(&result.CreatedAt, &productsChanged); err != nil {
 				return err
 			}
-			// Fence off pages fetched with the old credentials, preserving both cursors.
+			// Fence off pages fetched with the old credentials, preserving both cursors unless a product came or went:
+			// its history is only read by a fresh backfill.
 			if _, err := tx.Exec(ctx, `
                 UPDATE sync_state SET lease_owner=NULL,lease_expires_at=NULL,
-                    next_run_at=CASE WHEN lane='incremental' OR next_run_at IS NOT NULL THEN now() END
-                WHERE connection_id=$1`, result.ID); err != nil {
+                    next_run_at=CASE WHEN lane='incremental' OR next_run_at IS NOT NULL OR $2 THEN now() END,
+                    cursor=CASE WHEN lane='backfill' AND $2 THEN '{}' ELSE cursor END
+                WHERE connection_id=$1`, result.ID, productsChanged); err != nil {
 				return err
 			}
 			rows, err := tx.Query(ctx, connectionQuery, result.WorkspaceID, result.ID)
@@ -193,10 +200,10 @@ func (e *engine) saveConnection(ctx context.Context, result connection, creator 
 			return err
 		}
 		if err := tx.QueryRow(ctx, `
-            INSERT INTO connections(id,workspace_id,kind,scope,owner_user_id,account_label,creds_ciphertext,created_by)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING created_at`,
-			result.ID, result.WorkspaceID, result.Kind, result.Scope, result.OwnerUserID, result.AccountLabel, ciphertext, creator).
-			Scan(&result.CreatedAt); err != nil {
+            INSERT INTO connections(id,workspace_id,kind,scope,owner_user_id,account_label,creds_ciphertext,created_by,config)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,coalesce($9::jsonb,'{}')) RETURNING created_at, coalesce(config->>'note','')`,
+			result.ID, result.WorkspaceID, result.Kind, result.Scope, result.OwnerUserID, result.AccountLabel, ciphertext, creator, account.Config).
+			Scan(&result.CreatedAt, &result.Note); err != nil {
 			return err
 		}
 		if result.Kind == "slack" {
@@ -216,7 +223,7 @@ func (e *engine) saveConnection(ctx context.Context, result connection, creator 
 		}
 		_, err := tx.Exec(ctx, `
             INSERT INTO sync_state(connection_id,lane,next_run_at,cursor)
-            VALUES ($1,'backfill',now(),'{}'),($1,'incremental',now(),$2)`, result.ID, checkpoint{Position: initialPosition})
+            VALUES ($1,'backfill',now(),'{}'),($1,'incremental',now(),$2)`, result.ID, checkpoint{Position: account.IncrementalPosition})
 		return err
 	})
 	return result, err

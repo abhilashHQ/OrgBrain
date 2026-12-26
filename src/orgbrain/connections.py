@@ -47,6 +47,7 @@ class Connection(BaseModel):
     last_error: str | None = None
     docs_count: int = 0
     skipped_unsupported: int = 0
+    note: str | None = None
     lanes: dict[str, Lane] = {}
     created_at: str | None = None
 
