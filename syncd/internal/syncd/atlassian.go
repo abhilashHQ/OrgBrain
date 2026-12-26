@@ -15,6 +15,8 @@ import (
 const (
 	jiraPageSize       = 50
 	confluencePageSize = 100
+	// Search embeds at most this many comments, and its total may count only those.
+	jiraEmbeddedComments = 20
 	// Each changed page costs a request of its own.
 	confluenceChangedSize = 25
 )
@@ -333,7 +335,7 @@ func (api *atlassianAPI) issue(ctx context.Context, issue jiraIssue) (RawDoc, er
 	doc := RawDoc{ExternalID: "jira:" + issue.Key, Title: issue.Key + " " + fields.Summary, URL: api.site + "/browse/" + issue.Key,
 		Author: fields.Reporter.name(), UpdatedAt: fields.Updated.Time, Visibility: "workspace", Source: "jira"}
 	comments := fields.Comment.Comments
-	if fields.Comment.Total > len(comments) {
+	if fields.Comment.Total > len(comments) || len(comments) >= jiraEmbeddedComments {
 		var err error
 		comments, err = api.comments(ctx, issue.Key)
 		if rejected(err) {
