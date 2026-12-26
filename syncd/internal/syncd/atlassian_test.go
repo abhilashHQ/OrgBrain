@@ -228,6 +228,8 @@ func TestJiraBackfill(t *testing.T) {
 			switch {
 			case key == "ENG-3":
 				w.WriteHeader(403)
+			case key == "ENG-4":
+				fmt.Fprint(w, `{"total":1,"comments":[{"author":{"displayName":"Di"},"body":"all of them"}]}`)
 			case r.URL.Query().Get("startAt") == "0":
 				fmt.Fprintf(w, `{"total":2,"comments":[{"author":{"displayName":"Late"},"created":"2026-02-02T00:00:00.000+0000","body":%s}]}`, doc("second"))
 			default:
@@ -247,7 +249,7 @@ func TestJiraBackfill(t *testing.T) {
 				jiraIssueJSON("ENG-3", `,"assignee":null,"description":null,"comment":{"total":30,"comments":[]}`))
 			return
 		}
-		fmt.Fprintf(w, `{"isLast":true,"issues":[%s]}`, jiraIssueJSON("ENG-4", ""))
+		fmt.Fprintf(w, `{"isLast":true,"issues":[%s]}`, jiraIssueJSON("ENG-4", `,"comment":{"total":20,"comments":[{}`+strings.Repeat(",{}", 19)+`]}`))
 	})
 	var seen []string
 	missing := func(_ context.Context, started time.Time, ids []string) ([]string, error) {
@@ -267,7 +269,10 @@ func TestJiraBackfill(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	next.missing = missing
-	_, next, state := atlassianFetch(t, a, next)
+	changes, next, state := atlassianFetch(t, a, next)
+	if changes[0].doc.Body != "Di: all of them" {
+		t.Fatal(changes)
+	}
 	if next.Done || !slices.Equal(tokens, []string{"", "p2"}) || !slices.Equal(seen, []string{"jira:ENG-1", "jira:ENG-2", "jira:ENG-3", "jira:ENG-4"}) ||
 		!slices.Equal(state.Verify, []string{"jira:OLD-1"}) {
 		t.Fatal(next, tokens, seen, state)
