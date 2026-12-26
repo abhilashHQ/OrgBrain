@@ -316,7 +316,12 @@ func TestAtlassianIncremental(t *testing.T) {
 		case "/wiki/rest/api/content/search":
 			cql = r.URL.Query().Get("cql")
 			if r.URL.Query().Get("cursor") == "" {
-				fmt.Fprint(w, `{"results":[{"id":"1","type":"page"},{"id":"2","type":"page"},{"id":"3","type":"blogpost"}],
+				if r.URL.Query().Get("expand") != "version" {
+					t.Error(r.URL)
+				}
+				// Page 9 changed before the window and must not be fetched.
+				fmt.Fprint(w, `{"results":[{"id":"9","type":"page","version":{"when":"2026-03-01T03:19:00.000Z"}},
+  {"id":"1","type":"page","version":{"when":"2026-02-28T22:25:00.000-05:00"}},{"id":"2","type":"page"},{"id":"3","type":"blogpost"}],
   "_links":{"next":"/rest/api/content/search?cql=x&cursor=c%2B2"}}`)
 				return
 			}
@@ -354,7 +359,7 @@ func TestAtlassianIncremental(t *testing.T) {
 	}
 	changes, next, _ = atlassianFetch(t, a, next)
 	saved, deleted, _ = split(changes)
-	if cql != `type in (page, blogpost) and lastmodified >= "2026/02/28 22:20"` || !slices.Equal(saved, []string{"confluence:1"}) ||
+	if cql != `type in (page, blogpost) and lastmodified >= "2026/02/28 15:20"` || !slices.Equal(saved, []string{"confluence:1"}) ||
 		!slices.Equal(deleted, []string{"confluence:2", "confluence:3"}) || !next.More {
 		t.Fatal(cql, saved, deleted, next)
 	}

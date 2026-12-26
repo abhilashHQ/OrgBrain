@@ -21,6 +21,10 @@ const (
 	confluenceChangedSize = 25
 )
 
+// Confluence does not say which time zone it reads CQL dates in. Written in the last zone to reach it, a date is never
+// later than the moment meant, whichever zone that is.
+var cqlZone = time.FixedZone("", -12*60*60)
+
 type atlassianPosition struct {
 	Step    string               `json:"step,omitempty"`
 	Next    string               `json:"next,omitempty"`
@@ -428,14 +432,17 @@ func (api *atlassianAPI) listPages(ctx context.Context, state *atlassianPosition
 }
 
 func (api *atlassianAPI) changedPages(ctx context.Context, state *atlassianPosition, since time.Time, emit Emitter) error {
-	query := url.Values{"limit": {fmt.Sprint(confluenceChangedSize)},
-		"cql": {fmt.Sprintf(`type in (page, blogpost) and lastmodified >= "%s"`, since.Format("2006/01/02 15:04"))}}
+	query := url.Values{"limit": {fmt.Sprint(confluenceChangedSize)}, "expand": {"version"},
+		"cql": {fmt.Sprintf(`type in (page, blogpost) and lastmodified >= "%s"`, since.In(cqlZone).Format("2006/01/02 15:04"))}}
 	if state.Next != "" {
 		query.Set("cursor", state.Next)
 	}
 	var result struct {
-		Results []struct{ ID, Type string }
-		Links   struct{ Next string } `json:"_links"`
+		Results []struct {
+			ID, Type string
+			Version  struct{ When atlassianTime }
+		}
+		Links struct{ Next string } `json:"_links"`
 	}
 	if err := api.get(ctx, "/wiki/rest/api/content/search?"+query.Encode(), &result); err != nil {
 		return err
@@ -448,6 +455,9 @@ func (api *atlassianAPI) changedPages(ctx context.Context, state *atlassianPosit
 	for _, item := range result.Results {
 		if item.ID == "" {
 			return errAtlassianResponse
+		}
+		if at := item.Version.When; !at.IsZero() && at.Before(since) {
+			continue
 		}
 		kind := "pages"
 		if item.Type == "blogpost" {
