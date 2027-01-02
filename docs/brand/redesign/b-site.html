@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>orgbrain</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="base.css"><link rel="stylesheet" href="b.css"><link rel="stylesheet" href="site.css">
+<style>
+.hero{padding-top:80px;padding-bottom:40px}
+h1{font-size:76px;line-height:76px;font-weight:600;letter-spacing:-.045em;max-width:1000px;text-wrap:balance}
+.hero>div{display:flex;gap:24px;align-items:end;justify-content:space-between;margin-top:32px}
+.hero p{font-size:18px;line-height:28px;color:var(--muted);max-width:640px}
+.cta{display:flex;gap:8px;flex:none}
+main{overflow-x:clip}
+#ask{position:relative;padding-bottom:24px}
+.ask-q{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.ask-q button{height:40px;padding:0 12px;border-radius:var(--r);font-size:14px;line-height:20px;color:var(--muted);white-space:nowrap}
+.ask-q button:hover{color:var(--text)}.ask-q [aria-pressed=true]{background:var(--sel);color:var(--text);font-weight:500}
+/* the core in its tray */
+.tray{position:relative;height:288px;margin:16px calc(50% - 50vw) 0}
+.tray:before{content:"";position:absolute;left:0;right:0;top:120px;height:168px;background:linear-gradient(#0000003d,#00000014 30%,#0000000a 70%,#00000029),var(--cloth);box-shadow:inset 0 1px 0 var(--line-2),inset 0 -1px 0 var(--line-2)}
+.sg{position:absolute;top:136px;height:136px;padding:0;transition:transform .55s cubic-bezier(.2,.9,.25,1.08);filter:drop-shadow(0 6px 6px #0000004d)}
+.sg canvas{display:block;width:100%;height:100%;border-radius:2px/50%;}
+.sg.up{transform:translateY(-64px)}.sg.on{transform:translateY(-80px)}
+.sg:not(.rock):not(.up):hover{transform:translateY(-12px)}
+.tag{position:absolute;top:0;height:40px;display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line-2);border-radius:var(--r);padding:0 12px;font-size:13px;line-height:20px;font-weight:500;max-width:280px;transform:translateX(-50%);pointer-events:none;z-index:3}
+.ask-a{display:grid;grid-template-columns:repeat(4,1fr);column-gap:24px;min-height:212px;padding-top:56px;align-content:start;position:relative}
+.ask-s{position:absolute;left:0;right:0;top:20px}
+.claim{display:block;align-self:start;font-size:16px;line-height:24px;padding:14px 0 0;border-top:2px solid var(--line-2);color:var(--muted)}
+.claim:hover{color:var(--text)}.claim[aria-pressed=true]{border-color:var(--pri);color:var(--text)}
+.ask-n{font-size:13px;line-height:20px;color:var(--faint)}
+/* the spine */
+.dig{display:grid;grid-template-columns:48px minmax(0,1fr);column-gap:56px;margin-top:72px}
+.spine{position:relative}.spine canvas{position:absolute;inset:0;width:48px;height:100%}
+.dig .part{padding:0 0 112px;position:relative}.dig .part:before{content:"";position:absolute;left:-56px;width:40px;top:20px;border-top:1px solid var(--line-3)}
+.part-h{display:block;margin-bottom:28px}.part-h p{max-width:640px;margin-top:12px}
+h2{font-size:40px;line-height:44px;letter-spacing:-.035em;max-width:760px}
+.ver-g{grid-template-columns:1fr 1fr}.ver-a{grid-column:1/3}.ver-a .card-h{border:0;color:var(--muted)}.ver-a .ver-b{padding-top:4px}.ver-a .ver-b{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:end}.ver-a .big{font-size:56px;line-height:56px;margin:0;letter-spacing:-.045em}
+.ver[data-state=on] blockquote{background:var(--tint)}.ver[data-state=old] blockquote{text-decoration:line-through;text-decoration-color:var(--line-3);color:var(--muted)}
+.mem-g{grid-template-columns:5fr 7fr}.mem-g .card:nth-child(1){grid-row:1}.mem-g .card:nth-child(2){grid-row:2}.mem-g .card:nth-child(3){grid-column:2;grid-row:1/3}.mem-b{min-height:164px}
+.mem-g .card:nth-child(3) .mem-b{font-size:20px;line-height:28px;padding:24px;min-height:340px}.mem-g .card:nth-child(3) .bub{font-size:20px;line-height:28px}
+.scores i{background:var(--line-2)}.scores div:first-child i{background:var(--pri)}
+.av.bot{background:var(--surface)}.av.bot .mk{width:20px;height:20px}
+.code-b{font-size:13px}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:48px}
+.duo h2{font-size:28px;line-height:32px;letter-spacing:-.025em}
+.foot{margin-top:0}
+@media(max-width:1200px){h1{font-size:64px;line-height:64px}}
+@media(max-width:960px){.hero{padding-top:40px;padding-bottom:24px}h1{font-size:44px;line-height:44px}.hero>div{display:block;margin-top:20px}.hero p{font-size:16px;line-height:24px;margin-bottom:20px}.tray{height:200px}.tray:before{height:80px}.sg{top:128px;height:64px}.sg.up{transform:translateY(-32px)}.sg.on{transform:translateY(-40px)}.tag{top:24px;max-width:240px}
+.ask-a{grid-template-columns:1fr;row-gap:16px;min-height:512px}.dig{grid-template-columns:12px minmax(0,1fr);column-gap:20px;margin-top:40px}.spine canvas{width:12px}.dig .part{padding-bottom:72px}.dig .part:before{left:-20px;width:12px;top:16px}h2{font-size:28px;line-height:32px;letter-spacing:-.03em}.duo,.ver-g,.mem-g{display:flex;flex-direction:column;gap:12px}.duo{gap:56px}.ver-a .ver-b{display:block}.ver-a .big{margin-bottom:12px;font-size:44px;line-height:44px}.mem-g .card:nth-child(3) .mem-b{min-height:0;font-size:16px;line-height:24px;padding:16px}.mem-g .card:nth-child(3) .bub{font-size:16px;line-height:24px}}
+</style></head><body><div id="page"></div>
+<script src="icons.js"></script><script src="data.js"></script><script src="shared.js"></script><script src="b.js"></script><script src="demos.js"></script>
+<script>
+const BOTMARK = markB, GH = 'https://github.com/abhilashHQ/OrgBrain';
+$('#page').innerHTML = `
+<header class="nav"><div class="wrap"><a class="brand" href="#top">${markB}orgbrain</a><nav aria-label="Site"><a href="#versions">Answers</a><a href="#memory">Memory</a><a href="#access">Access</a><a href="#reads">Connectors</a><a href="#quality">Quality</a></nav><a class="btn sec gh" href="${GH}">${appIcon('github')}GitHub</a><a class="btn pri" href="#run">Run it</a></div></header>
+<main id="top">
+<section class="wrap hero"><h1>Every answer goes down to the source</h1><div><p>Company knowledge piles up in layers: a thread, a ticket, then a runbook that replaces both. orgbrain searches all of it and shows you which layers the answer came from. Open source, on a server you own.</p><div class="cta"><a class="btn pri lg" href="#run">Run it yourself</a><a class="btn sec lg" href="${GH}">View the code</a></div></div></section>
+<section class="wrap" id="ask" aria-label="Live demo"></section>
+<div class="wrap"><div class="dig"><div class="spine"><canvas></canvas></div><div>
+<section class="part" id="versions"><div class="part-h"><h2>The layer that still holds</h2><p>Runbooks get replaced and plans change in chat. orgbrain answers from the current version and shows the old one as history. Both runbooks are from the demo company; the 2025 switch is a simulation.</p></div><div id="d-ver"></div></section>
+<section class="part" id="memory"><div class="part-h"><h2>Add a layer by telling it something</h2><p>A decision, a new owner, a renamed system. It writes a note, and the note stays out of answers until an admin says yes. Try both buttons.</p></div><div id="d-mem"></div></section>
+<section class="part" id="access"><div class="part-h"><h2>Each app’s sharing rules decide who can search what</h2><p>The filter runs inside the search, before the model sees anything. The files below are examples; the rules are the real ones, GitHub’s included.</p></div><div id="d-acc"></div></section>
+<section class="part" id="doors"><div class="part-h"><h2>Reach it from Slack, the browser or another agent</h2><p>One index behind all three. Example conversations, using real documents from the demo.</p></div><div id="d-door"></div></section>
+<section class="part duo"><div id="reads"><h2>What it reads</h2>${readsHTML()}</div><div id="quality"><h2>How good it is, measured</h2><p class="lead">Combined score on 150 EnterpriseRAG-Bench questions, every answer graded by the same judge. It trails the best public entry by about 10 points.</p>${scoresHTML()}<p class="lead">Search alone finds a labelled document in its top 10 for 73.4% of the 141 questions that have one.</p></div></section>
+<section class="part run" id="run"><div class="part-h"><h2>Five commands to a running demo</h2><p>Then open localhost:3000. The demo loads 511,962 documents from Redwood Inference, a made-up company, so you can ask before you connect anything.</p></div>${installHTML()}<ul class="needs"><li><b>NVIDIA GPU</b><span>3 GB of free VRAM. There’s no CPU mode.</span></li><li><b>6 GB of RAM</b><span>for Docker. The stack measured 5.2 GB while answering.</span></li><li><b>40 GB of disk</b><span>The demo index is a 9.1 GB download.</span></li><li><b>A model</b><span>Codex on a ChatGPT plan, or an OpenAI-compatible API.</span></li></ul></section>
+</div></div></div></main>
+<footer class="wrap foot"><span class="brand">${markB}orgbrain</span><span class="grow">MIT licensed. Demo data from EnterpriseRAG-Bench by Onyx.</span><a href="${GH}">GitHub</a></footer>`;
+
+// The core, cut into pieces: one mineral per app, plain rock between them
+const tray = document.createElement('div'); tray.className = 'tray';
+const ORDER = ['linear', 'slack', 'gmail', 'jira', 'google_drive', 'confluence', 'github', 'fireflies', 'hubspot'], WID = [3, 7, 4, 6, 4, 6, 7, 5, 3], GAP = [5, 3, 5, 3, 4, 3, 4, 3, 4, 5];
+function buildCore() {
+  const w = document.documentElement.clientWidth, small = w <= 960, h = small ? 64 : 136, k = (w + 40 - 19 * 3) / (WID.reduce((a, b) => a + b) + GAP.reduce((a, b) => a + b)); let x = -20; tray.innerHTML = '';
+  const add = (kind, u, i) => { const wd = Math.round(u * k), e = document.createElement(kind === 'rock' ? 'div' : 'button'), c = document.createElement('canvas'); e.className = `sg ${kind}`; e.style.cssText = `left:${x}px;width:${wd}px`; if (kind !== 'rock') { e.dataset.s = kind; e.setAttribute('aria-label', `${APPS[kind]} layer`); } e.append(c); tray.append(e); paintCore(c, wd, h, { seed: i * 13 + 5, fill: kind }); x += wd + 3; };
+  ORDER.forEach((s, i) => { add('rock', GAP[i], i + 40); add(s, WID[i], i); }); add('rock', GAP[9], 77);
+}
+buildCore();
+let cur = null, act = 0;
+const tag = (s, html) => { $$('.tag', tray).forEach((t) => t.remove()); if (!s) return; const e = $(`.sg.${s}`, tray), t = document.createElement('div'); t.className = 'tag'; t.innerHTML = html; tray.append(t); const w = document.documentElement.clientWidth, half = t.offsetWidth / 2, m = e.offsetLeft + e.offsetWidth / 2; t.style.left = `${Math.min(w - half - 16, Math.max(half + 16, m))}px`; };
+const docTag = (k) => `${appIcon(DOCS[k].source)}<span class="t">${esc(docTitle(k))}</span>`;
+function showTag() { if (!cur) return tag(); const k = PASSAGES[cites(cur)[act]].doc; tag(DOCS[k].source, docTag(k)); }
+const root = $('#ask');
+askDemo(root, { ids: ['arkadia', 'canary', 'gl'], hooks: {
+  claim: (x, i) => `<button class="claim in" data-c="${i}" aria-pressed="false">${esc(x)}</button>`,
+  onStart() { cur = null; $$('.sg', tray).forEach((s) => s.classList.remove('up', 'on')); tag(); },
+  onClaim(t, i) { cur = t; act = i; const src = cites(t).map((p) => DOCS[PASSAGES[p].doc].source); $$('.sg', tray).forEach((s) => { const j = src.indexOf(s.dataset.s); s.classList.toggle('on', s.dataset.s === src[i]); if (j >= 0 && j <= i) s.classList.add('up'); }); requestAnimationFrame(showTag); },
+} });
+$('.ask-q', root).after(tray); requestAnimationFrame(showTag);
+tray.addEventListener('pointerover', (e) => { const s = e.target.closest('[data-s]'); if (!s) return; const used = cur && threadDocs(cur).find((k) => DOCS[k].source === s.dataset.s); tag(s.dataset.s, used ? docTag(used) : `${appIcon(s.dataset.s)}<span>${APPS[s.dataset.s]}</span>`); });
+tray.addEventListener('pointerleave', showTag);
+tray.addEventListener('click', (e) => { const s = e.target.closest('[data-s]'); if (!s || !cur) return; const i = cites(cur).findIndex((p) => DOCS[PASSAGES[p].doc].source === s.dataset.s); if (i >= 0) $(`[data-c="${i}"]`, root)?.click(); });
+let added = false;
+function spine() {
+  const c = $('.spine canvas'), top = $('.spine').getBoundingClientRect().top, ks = ['confluence', 'slack', 'gmail', 'github', 'jira', 'google_drive'];
+  const b = $$('.dig .part').map((s, i) => ({ at: s.getBoundingClientRect().top - top + 6, size: 28, kind: ks[i] })); if (added) b.push({ at: b[1].at + 60, size: 20, kind: 'google_drive' });
+  paintCore(c, $('.spine').clientHeight, c.offsetWidth, { vertical: true, seed: 21, bands: b });
+}
+versionsDemo($('#d-ver')); memoryDemo($('#d-mem'), (s) => { added = s === 'approved'; spine(); }); accessDemo($('#d-acc')); doorsDemo($('#d-door'));
+document.fonts.ready.then(spine);
+let rw = innerWidth; addEventListener('resize', () => { if (rw === innerWidth) return; rw = innerWidth; buildCore(); spine(); if (cur) $(`[data-c="${act}"]`, root)?.click(); });
+new ResizeObserver(() => { clearTimeout(spine.t); spine.t = setTimeout(spine, 120); }).observe($('.dig'));
+</script></body></html>

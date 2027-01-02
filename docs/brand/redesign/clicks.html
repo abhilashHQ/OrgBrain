@@ -1,0 +1,48 @@
+<!doctype html><meta charset="utf-8"><title>running</title><pre id="o"></pre>
+<script>
+// Clicks through every action on the drawn screens and checks what changed.
+const out = [], nap = (ms) => new Promise((r) => setTimeout(r, ms));
+async function open(u) {
+  document.querySelector('iframe')?.remove(); const f = document.createElement('iframe'); f.style.cssText = 'width:1280px;height:900px'; f.src = u; document.body.append(f);
+  await new Promise((r) => { f.onload = r; }); const w = f.contentWindow, d = () => f.contentDocument; w.addEventListener('error', (e) => out.push(`FAIL script error ${e.message}`));
+  for (let i = 0; i < 50 && !d()?.querySelector('h1,.sk'); i++) await nap(100);
+  const q = (s) => d().querySelector(s), t = (s) => q(s)?.innerText || '';
+  return { f, q, t, n: (s) => d().querySelectorAll(s).length, c: (s) => { const e = q(s); if (!e) { out.push(`FAIL nothing to click: ${s}`); return; } e.click(); }, set: (s, v) => { const e = q(s); e.value = v; e.dispatchEvent(new w.Event('input', { bubbles: true })); e.dispatchEvent(new w.Event('change', { bubbles: true })); }, sub: (s) => q(s).requestSubmit() };
+}
+const ok = (n, v) => out.push(`${v ? 'ok  ' : 'FAIL'} ${n}`);
+(async () => {
+  try {
+    let p = await open('c-app.html');
+    p.c('[data-view=memory]'); ok('sidebar opens memory', p.t('h1') === 'Memory' && p.t('#side').includes('2 to approve'));
+    p.c('[data-mem=approved]'); ok('approve moves the note', p.n('.mem') === 1 && p.t('#side').includes('1 to approve'));
+    p.set('#teach', 'A new note'); p.sub('.teach'); ok('propose adds a note', p.n('.mem') === 2 && p.t('.mem').includes('A new note'));
+    p.c('[data-mem=rejected]'); p.c('[data-tab=history]'); ok('reject lands in history', p.n('.mem') === 3);
+    p.c('[data-tab=remembered]'); const r = p.n('.mem'); p.c('[data-forget]'); ok('forget asks first', p.n('.ask') === 1); p.c('[data-mem=forgotten]'); ok('forget removes it', p.n('.mem') === r - 1);
+    p.c('.mem [data-t]'); ok('a note opens its chat', p.n('.claim') > 0);
+    p.c('[data-t=arkadia]'); ok('the chat knows the decision', !p.q('.note [data-note]'));
+    p.c('[data-acct]'); p.c('[data-ws=own]'); ok('workspace switches', p.t('.acct').includes('Harbor Labs') && p.t('h1').length > 0);
+    p.c('[data-acct]'); p.c('.box textarea'); ok('menu closes on outside click', !p.q('.menu') || p.q('.menu').isConnected);
+    p.c('[data-view=connectors]'); p.c('[data-menu=a1]'); ok('account menu', p.n('.menu button') === 4); p.c('[data-act=pause]'); ok('pause', p.t('.ac').includes('Paused'));
+    p.c('[data-menu=a1]'); p.c('[data-act=pause]'); p.c('[data-menu=a1]'); p.c('[data-act=sync]'); ok('sync shows', p.t('.ac').includes('Syncing')); await nap(2200); ok('sync ends', p.t('.ac').includes('Connected'));
+    p.c('.ac [data-act=reconnect]'); p.c('#dlg footer .btn'); await nap(200); ok('reconnect clears the error', !p.q('.ac .er'));
+    p.c('[data-connect=github]'); p.c('[data-pat]'); ok('token option', p.n('#dlg input[type=password]') === 1); p.c('[data-pat]'); p.c('[data-getcode]'); p.c('#dlg footer .btn'); for (let i = 0; i < 40 && !p.q('#rq'); i++) await nap(100);
+    ok('github asks for repos', p.t('.cn:nth-child(4)').includes('No repos picked yet')); p.set('#rq', 'infra'); ok('repo search', p.n('#rl label') === 1); p.c('#rl input'); ok('repo count', p.t('#rn') === '3 selected'); p.c('[data-act=saverepos]'); await nap(3000); ok('github syncs', p.t('.cn:nth-child(4)').includes('214 documents'));
+    p.c('[data-menu=a3]'); p.c('[data-act=confirm]'); p.c('[data-act=disconnect]'); ok('disconnect', p.n('.ac') === 3);
+    p.c('[data-connect=google_drive]'); p.c('#dlg input[value=personal]'); p.c('#dlg footer .btn'); await nap(200); ok('drive for just me', p.t('.cn:nth-child(3)').includes('Just me'));
+    p.f.contentWindow.eval("upload(['notes.md','photo.png'])"); await nap(2200); ok('upload states', p.t('.pg').includes('Indexed, ask me') && p.t('.pg').includes('Skipped'));
+    p.c('[data-folder]'); await nap(1800); ok('folder sync', p.t('.pg').includes('1 updated'));
+    p.c('[data-view=settings]'); p.set('.ln input[type=email]', 'new@harborlabs.example'); p.sub('[data-invite]'); ok('invite link', p.n('.cp') === 1 && p.t('.pg').includes('new@harborlabs.example')); p.c('[data-unv]'); ok('revoke invite', !p.t('.pg').includes('new@harborlabs'));
+    p.set('[data-role="2"]', 'member'); p.set('[data-role="0"]', 'member'); ok('last admin is protected', p.t('.pg').includes('last admin') && p.q('[data-role="0"]').value === 'admin');
+    p.c('[data-rm="1"]'); ok('remove member', p.n('[data-role]') === 2);
+    p.c('[data-rt=api]'); ok('api key fields', p.n('[data-f=env]') === 1); p.c('[data-save]'); ok('save', p.t('.pg').includes('Saved. The next question')); p.c('[data-rt=codex]'); p.c('[data-eff=high]'); ok('effort', p.q('[data-eff=high]').getAttribute('aria-pressed') === 'true');
+    p.set('[data-token] input', 'CI'); p.sub('[data-token]'); ok('token shown once', p.n('.cp') === 1); p.c('[data-untok]'); ok('revoke token', p.n('.cp') === 0);
+    p.c('[data-new]'); ok('new chat', p.n('#empty') === 1); p.c('#empty [data-view=connectors]'); ok('empty chat links to connectors', p.t('h1') === 'Connectors'); p.c('[data-ws=demo],[data-acct]'); p.c('[data-ws=demo]'); ok('back to demo', p.t('.acct').includes('Redwood'));
+    p = await open('c-app.html?view=memory&state=error'); p.c('[data-retry]'); ok('memory retry', p.n('.mem') === 2);
+    p = await open('c-app.html?state=failed'); p.c('[data-rerun]'); await nap(6000); ok('answer retry', p.n('.claim') > 0);
+    p = await open('c-app.html?state=running'); p.c('[data-stop]'); await nap(300); ok('stop leaves the running state', !p.q('.live'));
+    p = await open('c-app.html?state=missing'); p.c('#main [data-new]'); ok('missing chat, start new', p.n('#empty') === 1);
+    p = await open('index.html'); for (const o of [...p.q('#p').options].map((x) => x.value)) { p.set('#p', o); for (const s of p.q('#s').hidden ? [''] : [...p.q('#s').options].map((x) => x.value)) { if (s) p.set('#s', s); await new Promise((r) => { p.q('iframe').onload = r; setTimeout(r, 4000); }); await nap(300); ok(`switcher ${o} ${s}`, p.q('iframe').contentDocument?.querySelector('h1,.sk')); } }
+  } catch (e) { out.push(`FAIL stopped: ${e.message}`); }
+  document.getElementById('o').textContent = out.join('\n'); document.title = `done, ${out.filter((x) => x.startsWith('FAIL')).length} of ${out.length} failed`;
+})();
+</script>

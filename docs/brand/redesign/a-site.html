@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>orgbrain</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="base.css"><link rel="stylesheet" href="a.css"><link rel="stylesheet" href="site.css">
+<style>
+.hero{padding:72px 0 48px;display:grid;grid-template-columns:repeat(12,1fr);column-gap:24px;align-items:end}
+h1{grid-column:1/9;font-size:64px;line-height:64px;font-weight:600;letter-spacing:-.035em;text-wrap:balance}
+.hero>div{grid-column:9/13}
+.hero p{font-size:16px;line-height:24px;color:var(--muted);margin-bottom:20px}
+.cta{display:flex;gap:8px;flex-wrap:wrap}
+/* bookcloth */
+.stage{position:relative;height:640px;border-radius:var(--r-l);overflow:hidden;background:var(--cloth);isolation:isolate}
+.stage:before{content:"";position:absolute;inset:0;background:var(--weave);opacity:.55;mix-blend-mode:overlay}
+.stage:after{content:"";position:absolute;inset:0;background:radial-gradient(900px 620px at 74% 20%,#ffffff2e,#fff0 70%),linear-gradient(200deg,#0000 40%,#00000038);pointer-events:none}
+.stage>*{z-index:1}
+.win{position:absolute;left:24px;top:24px;bottom:24px;width:504px;background:var(--surface);border-radius:var(--r);padding:16px;display:flex;flex-direction:column;box-shadow:0 1px 2px #0003,0 24px 48px -16px #0006;z-index:3}
+.ask-q{display:flex;flex-direction:column;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:16px}
+.ask-q button{height:32px;padding:0 12px;border-radius:var(--r-s);font-size:14px;line-height:20px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ask-q button:hover{color:var(--text)}.ask-q [aria-pressed=true]{background:var(--sel);color:var(--text);font-weight:500}
+.ask-a{flex:1;min-height:0;overflow:hidden}
+.ask-s{padding:0 12px 12px}
+.claim{position:relative;display:block;width:100%;font-size:15px;line-height:20px;padding:8px 12px 8px 40px;border-radius:var(--r-s);margin-bottom:4px}
+.claim:before{content:"";position:absolute;left:12px;top:10px;width:16px;height:16px;border-radius:2px 0 0 2px;background:var(--f)}
+.claim:hover{background:var(--hover)}.claim[aria-pressed=true]{background:var(--tint)}
+.ask-n{font-size:12px;line-height:16px;color:var(--faint);padding:12px 12px 0}
+/* the block of pages */
+.scene{position:absolute;left:560px;right:0;top:0;bottom:0;perspective:2200px;z-index:2}
+.block{--w:400px;--h:500px;--t:132px;position:absolute;left:50%;top:50%;width:var(--w);height:var(--h);margin:-250px 0 0 -224px;transform-style:preserve-3d;transform:translateY(24px) rotateX(54deg) rotateZ(-36deg);transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+.block>*{position:absolute;left:0;top:0}
+.shadow{width:100%;height:100%;background:#04140f;filter:blur(28px);opacity:.75;transform:translate3d(-26px,44px,0) scale(1.03)}
+.top{width:100%;height:100%;transform:translateZ(var(--t));background:var(--paper);color:#1a1f1d;padding:32px;overflow:hidden;box-shadow:inset 0 0 0 1px #0000000f}
+.top:after{content:"";position:absolute;inset:0;background:linear-gradient(320deg,#0000001c,#fff0 50%)}
+.top h3{font-size:15px;line-height:20px;font-weight:600;margin-bottom:4px}
+.top .src{display:flex;align-items:center;gap:6px;font-size:11px;line-height:16px;color:#555e5a;margin-bottom:16px}
+.clip{overflow:hidden;height:360px;position:relative}
+.top .doc{font-size:11px;--hover:#eceee9;--side:#f0f1ed}
+.top .doc p,.top .doc li{font-size:11px;line-height:16px;margin-bottom:6px}.top .doc h4{font-size:11px;line-height:16px;margin:10px 0 4px}.top .doc pre{font-size:9px;line-height:12px;padding:4px 8px}.top .doc code{font-size:10px}
+.top .doc li:before{top:6px}.top .msg{grid-template-columns:1fr;margin-bottom:8px}.top .av{display:none}.top .msg .by{font-size:11px;line-height:16px;margin:0}.top .doc{--t1:#ffe788;--t2:#ffc4ba;--t3:#bfddff;--t4:#d9cbff}
+.left{width:var(--h);height:var(--t);transform-origin:0 0;transform:matrix3d(0,1,0,0, 0,0,-1,0, -1,0,0,0, 0,0,132,1)}
+.front{width:var(--w);height:var(--t);transform-origin:0 0;transform:matrix3d(1,0,0,0, 0,0,-1,0, 0,1,0,0, 0,500,132,1)}
+.fl{width:84px;height:34px;border-radius:3px 0 0 3px;background:linear-gradient(90deg,#0000 70%,#0000002e) var(--f);opacity:.94;transform:translate3d(0,var(--y),var(--z));transition:transform .55s cubic-bezier(.2,.9,.25,1.15),width .3s;backface-visibility:visible;padding:0}
+.fl.out{transform:translate3d(-52px,var(--y),var(--z))}.fl.on{transform:translate3d(-80px,var(--y),var(--z))}
+.fl:hover{filter:brightness(1.08)}
+.fl span{position:absolute;left:10px;top:7px;font-size:13px;line-height:20px;font-weight:700;color:#131816}
+.cap{position:absolute;right:24px;bottom:24px;color:#e6f0ec;font-size:12px;line-height:16px;max-width:240px;text-align:right}
+.duo{display:grid;grid-template-columns:repeat(12,1fr);gap:48px 24px}.duo>*{grid-column:span 6;min-width:0}
+.reads{border-top:1px solid var(--line)}
+.scores i{background:var(--sel)}.scores div:first-child i{background:var(--f1)}
+#d-mem{padding:24px;border-radius:var(--r-l);background:var(--cloth);position:relative;isolation:isolate}
+#d-mem:before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--weave);opacity:.55;mix-blend-mode:overlay;z-index:-1}
+#d-mem .card{border:0;overflow:visible;box-shadow:0 1px 2px #0003,0 16px 32px -16px #0007;position:relative}
+#d-mem .card:nth-child(2):after{content:"";position:absolute;z-index:-1;right:0;top:72px;width:40px;height:24px;border-radius:0 3px 3px 0;background:var(--f1);transition:transform .4s cubic-bezier(.2,.9,.25,1.15)}
+#d-mem[data-s=approved] .card:nth-child(2):after{transform:translateX(24px)}
+.av.bot{background:var(--text);color:var(--bg)}.av.bot .mk{width:14px;height:14px}
+.ver[data-state=on] blockquote{background:var(--t1)}.ver[data-state=old] blockquote{background:var(--t2)}
+@media(max-width:1240px){.scene{left:464px}.win{width:440px}.block{transform:translate(40px,16px) scale(.76) rotateX(54deg) rotateZ(-36deg)}}
+@media(max-width:960px){.hero{padding:40px 0 32px;display:block}h1{font-size:40px;line-height:44px;margin-bottom:16px}.stage{height:auto;padding:12px 12px 0;display:flex;flex-direction:column}.win{position:relative;inset:auto;width:100%;min-height:520px}.scene{position:relative;left:auto;height:372px;order:2}.block{transform:translate(48px,-24px) scale(.54) rotateX(54deg) rotateZ(-36deg)}.cap{right:16px;bottom:12px;left:16px;max-width:none;text-align:left}.duo{display:flex;flex-direction:column}}
+</style></head><body>
+<div id="page"></div>
+<script src="icons.js"></script><script src="data.js"></script><script src="shared.js"></script><script src="a.js"></script><script src="demos.js"></script>
+<script>
+const BOTMARK = markA, GH = 'https://github.com/abhilashHQ/OrgBrain';
+$('#page').innerHTML = `
+<header class="nav"><div class="wrap"><a class="brand" href="#top">${markA}orgbrain</a><nav aria-label="Site"><a href="#versions">Answers</a><a href="#memory">Memory</a><a href="#access">Access</a><a href="#reads">Connectors</a><a href="#quality">Quality</a></nav><a class="btn sec gh" href="${GH}">${appIcon('github')}GitHub</a><a class="btn pri" href="#run">Run it</a></div></header>
+<main id="top" class="wrap">
+<section class="hero"><h1>Ask your company anything. See where the answer came from.</h1><div><p>orgbrain reads your team’s chat, email, tickets and docs, answers with the source open beside it, and remembers what you approve. Open source, on a server you own.</p><div class="cta"><a class="btn pri lg" href="#run">Run it yourself</a><a class="btn sec lg" href="${GH}">View the code</a></div></div></section>
+<section class="stage" aria-label="Live demo"><div class="win"></div><div class="scene"><div class="block"><div class="shadow"></div><canvas class="left"></canvas><canvas class="front"></canvas><div class="top"></div></div></div><p class="cap">Click a flag to open its page. The company is Redwood Inference, a made-up one with 511,962 documents.</p></section>
+
+<section class="part" id="versions"><div class="part-h"><h2>When two documents disagree, it says which one holds</h2><p>Runbooks get replaced and plans change in chat. orgbrain answers from the current version and shows the old one as history. Both runbooks here are from the demo company; the 2025 switch is a simulation.</p></div><div id="d-ver"></div></section>
+<section class="part" id="memory"><div class="part-h"><h2>It remembers what an admin approves</h2><p>Tell it a decision, a new owner or a renamed system and it writes a note. The note stays out of answers until an admin says yes. Try both buttons.</p></div><div id="d-mem"></div></section>
+<section class="part" id="access"><div class="part-h"><h2>Each app’s sharing rules decide who can search what</h2><p>The filter runs inside the search, before the model sees anything. The files below are examples; the rules are the real ones, GitHub’s included.</p></div><div id="d-acc"></div></section>
+<section class="part" id="doors"><div class="part-h"><h2>It works in Slack, the browser and your other agents</h2><p>One index behind all three. Example conversations, using real documents from the demo.</p></div><div id="d-door"></div></section>
+<section class="part duo"><div id="reads"><h2>What it reads</h2>${readsHTML()}</div><div id="quality"><h2>How good it is, measured</h2><p class="lead">Combined score on 150 EnterpriseRAG-Bench questions, every answer graded by the same judge. It trails the best public entry by about 10 points.</p>${scoresHTML()}<p class="lead">Search alone finds a labelled document in its top 10 for 73.4% of the 141 questions that have one.</p></div></section>
+<section class="part run" id="run"><div class="part-h"><h2>Five commands to a running demo</h2><p>Then open localhost:3000. The demo loads the whole Redwood Inference corpus so you can ask before you connect anything.</p></div>${installHTML()}<ul class="needs"><li><b>NVIDIA GPU</b><span>3 GB of free VRAM. There’s no CPU mode.</span></li><li><b>6 GB of RAM</b><span>for Docker. The stack measured 5.2 GB while answering.</span></li><li><b>40 GB of disk</b><span>The demo index is a 9.1 GB download.</span></li><li><b>A model</b><span>Codex on a ChatGPT plan, or an OpenAI-compatible API.</span></li></ul></section>
+</main>
+<footer class="wrap foot"><span class="brand">${markA}orgbrain</span><span class="grow">MIT licensed. Demo data from EnterpriseRAG-Bench by Onyx.</span><a href="${GH}">GitHub</a></footer>`;
+
+// paper edges and cloth, drawn once
+function edge(c, w, h, seed, dark) {
+  c.width = w * 2; c.height = h * 2; const g = c.getContext('2d'), r = rng(seed); g.scale(2, 2);
+  g.fillStyle = dark ? '#cfd2cb' : '#e9eae5'; g.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += .75) { const v = r(); g.fillStyle = v > .9 ? `rgba(50,60,55,${dark ? .34 : .26})` : v > .55 ? 'rgba(80,90,85,.13)' : 'rgba(255,255,255,.35)'; g.fillRect(0, y, w, .5); if (v > .82) { const x = r() * w; g.fillStyle = 'rgba(60,70,65,.16)'; g.fillRect(x, y, r() * w * .5, .5); } }
+  const s = g.createLinearGradient(0, 0, 0, h); s.addColorStop(0, 'rgba(0,0,0,0)'); s.addColorStop(1, `rgba(10,30,24,${dark ? .42 : .26})`); g.fillStyle = s; g.fillRect(0, 0, w, h);
+}
+edge($('.left'), 500, 132, 3, true); edge($('.front'), 400, 132, 9, false);
+(() => { const c = document.createElement('canvas'); c.width = c.height = 240; const g = c.getContext('2d'), r = rng(5); for (let y = 0; y < 240; y += 3) for (let x = 0; x < 240; x += 3) { const over = (x / 3 + y / 3) % 2, v = 110 + r() * 70 + (over ? 34 : -34); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, y, over ? 3 : 2.4, over ? 2.4 : 3); } document.documentElement.style.setProperty('--weave', `url(${c.toDataURL()}) 0 0/160px`); })();
+
+const block = $('.block'), top3 = $('.top'); let shown = '';
+const SLOT = [[60, 112], [178, 78], [300, 46], [404, 96]];
+function openPage(t, i) {
+  const pid = cites(t)[i], k = PASSAGES[pid].doc;
+  if (shown !== t.id + k) { shown = t.id + k; top3.innerHTML = `<div class="src">${appIcon(DOCS[k].source)}${APPS[DOCS[k].source]}</div><h3>${esc(docTitle(k))}</h3><div class="clip"><div class="doc" style="position:relative">${renderDoc(k, flagMarks(t, k))}</div></div>`; }
+  const d = $('.doc', top3), m = $(`mark[data-p=${pid}]`, d); let e = m.closest('p,li,.msg') || m, y = 0; while (e && e !== d) { y += e.offsetTop; e = e.offsetParent; }
+  d.style.top = `${-Math.max(0, y - 120)}px`;
+}
+const hooks = {
+  claim: (x, i) => `<button class="claim f${i + 1} in" data-c="${i}" aria-pressed="false">${esc(x)}</button>`,
+  onStart(t) { $$('.fl', block).forEach((e) => e.remove()); t.a.forEach((_, i) => { const b = document.createElement('button'); b.className = `fl f${i + 1}`; b.dataset.f = i; b.tabIndex = -1; b.setAttribute('aria-label', `Open source ${i + 1}`); b.innerHTML = `<span>${i + 1}</span>`; b.style.cssText = `--y:${SLOT[i][0]}px;--z:${SLOT[i][1]}px`; block.append(b); }); openPage(t, 0); },
+  onClaim(t, i) { $$('.fl', block).forEach((f, j) => { f.classList.toggle('on', i === j); if (j <= i) f.classList.add('out'); }); openPage(t, i); },
+};
+block.addEventListener('click', (e) => { const f = e.target.closest('.fl'); if (f) $(`.win [data-c="${f.dataset.f}"]`)?.click(); });
+askDemo($('.win'), { ids: ['arkadia', 'canary', 'ttl', 'gl'], hooks });
+versionsDemo($('#d-ver')); memoryDemo($('#d-mem'), (s) => { requestAnimationFrame(() => requestAnimationFrame(() => { $('#d-mem').dataset.s = s; })); }); accessDemo($('#d-acc')); doorsDemo($('#d-door'));
+</script></body></html>

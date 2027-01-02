@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>orgbrain, chat</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="base.css"><link rel="stylesheet" href="a.css">
+<style>
+body{height:100dvh;overflow:hidden;display:flex}
+.bar{height:48px;flex:none;display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid var(--line)}
+#side{width:248px;flex:none;background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column}
+#side .bar{border-color:transparent}
+#side nav{padding:8px;display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:var(--r-s);width:100%;font-size:14px;line-height:20px;color:var(--text)}
+.row:hover{background:var(--hover)}.row[aria-current]{background:var(--sel);font-weight:500}
+.row .i{color:var(--muted)}
+.row .ct{font-size:12px;line-height:16px;color:var(--muted)}
+#chats{flex:1;overflow-y:auto;padding:0 8px}
+#chats h2{font-size:12px;line-height:16px;font-weight:500;color:var(--faint);padding:16px 8px 8px}
+.acct{display:flex;align-items:center;gap:8px;height:56px;padding:0 16px;border-top:1px solid var(--line);width:100%}
+.acct:hover{background:var(--hover)}
+.acct b{display:block;font-size:13px;line-height:16px;font-weight:500}.acct small{display:block;font-size:12px;line-height:16px;color:var(--muted)}
+#main{flex:1 1 0;min-width:0;display:flex;flex-direction:column}
+#main h1{font-size:14px;line-height:20px;font-weight:600}
+#scroll{flex:1;overflow-y:auto;scrollbar-width:none;padding:32px 24px 24px}
+.col{max-width:600px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+.col .bub{margin-top:16px}.col .bub:first-child{margin-top:0}
+.steps button{display:flex;align-items:center;gap:8px;font-size:13px;line-height:20px;color:var(--muted);height:20px}
+.steps button:hover{color:var(--text)}
+.steps[data-open] .chev{transform:rotate(90deg)}
+.steps ul{display:flex;flex-direction:column;gap:8px;padding:12px 0 0}
+/* a claim, with its flag in the gutter */
+.claim{position:relative;display:block;width:100%;font-size:16px;line-height:24px;padding:8px 16px 8px 36px;border-radius:var(--r);margin:-4px 0}
+.claim:before{content:"";position:absolute;left:0;top:12px;width:20px;height:16px;background:var(--f);border-radius:2px 0 0 2px;clip-path:polygon(0 0,100% 0,100% 100%,0 100%,5px 50%);transition:width .16s}
+.claim:hover{background:var(--hover)}.claim:hover:before{width:24px}
+.claim[aria-pressed=true]{background:var(--tint)}.claim[aria-pressed=true]:before{width:28px}
+.srcs{display:flex;flex-wrap:wrap;gap:8px;padding-top:4px}
+.src{display:flex;align-items:center;gap:8px;height:32px;padding:0 12px 0 8px;border-radius:var(--r);box-shadow:inset 0 0 0 1px var(--line-2);font-size:13px;line-height:20px;max-width:232px}
+.src:hover{background:var(--hover)}.src[aria-pressed=true]{background:var(--sel)}
+.say{font-size:16px;line-height:24px}
+.meta{font-size:12px;line-height:16px;color:var(--faint)}
+#comp{padding:0 24px 24px;flex:none}
+.box{max-width:600px;margin:0 auto;display:flex;align-items:flex-end;gap:8px;padding:8px;border-radius:var(--r-l);background:var(--surface);box-shadow:0 0 0 1px var(--line-2),0 4px 16px -8px #0000001f}
+.box:focus-within{box-shadow:0 0 0 1px var(--text)}
+.box textarea{flex:1;min-width:0;resize:none;height:32px;padding:4px 8px;font-size:16px;line-height:24px;outline:none}
+.box textarea::placeholder{color:var(--faint)}
+.send{width:32px;padding:0}
+#empty{flex:1;display:flex;flex-direction:column;justify-content:center;padding:24px}
+#empty>div{max-width:600px;width:100%;margin:0 auto}
+#empty h2{font-size:28px;line-height:36px;font-weight:600;letter-spacing:-.02em;margin-bottom:24px}
+#empty ul{margin-top:16px;border-top:1px solid var(--line)}
+#empty li button{display:flex;align-items:center;gap:12px;width:100%;height:48px;padding:0 8px;border-bottom:1px solid var(--line);font-size:14px;line-height:20px}
+#empty li button:hover{background:var(--hover)}
+/* the document, with flags sticking out of its page edge */
+#doc{flex:0 0 42%;max-width:592px;min-width:0;display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--surface);position:relative}
+#doc .head{padding:20px 64px 20px 24px;border-bottom:1px solid var(--line)}
+#doc .head .id{font-size:12px;line-height:16px;color:var(--faint);padding-top:4px}
+.page{flex:1;min-height:0;position:relative}
+#body{position:absolute;inset:0;overflow-y:auto;padding:24px 64px 48px 24px;scrollbar-width:none}
+.pedge{position:absolute;top:0;bottom:0;right:0;width:16px;border-left:1px solid var(--line-2);background:repeating-linear-gradient(90deg,var(--side) 0 1px,var(--line-2) 1px 2px,var(--side) 2px 4px)}
+.pf{position:absolute;right:16px;width:28px;height:20px;background:var(--f);border-radius:2px 0 0 2px;color:#131816;font-size:12px;line-height:20px;font-weight:600;text-align:center;transition:width .16s;transform:translateY(-10px)}
+.pf:hover,.pf[aria-pressed=true]{width:40px}
+#menu{display:none}
+@media(max-width:1100px){#side{position:fixed;inset:0 auto 0 0;z-index:20;transform:translateX(-100%);transition:transform .2s;visibility:hidden}#side[data-open]{transform:none;visibility:visible;box-shadow:0 0 0 100vw #0006}#menu{display:grid;margin-left:-4px}}
+@media(max-width:800px){#doc{position:fixed;inset:0;z-index:10;max-width:none;flex:none}#scroll{padding:24px 16px}#comp{padding:0 16px 16px}#empty{padding:16px}.src{max-width:100%}#doc .head{padding:16px 56px 16px 16px}#body{padding:16px 56px 48px 16px}}
+</style></head><body>
+<aside id="side" aria-label="Navigation"></aside>
+<main id="main"></main>
+<section id="doc" aria-label="Source document" hidden></section>
+<script src="icons.js"></script><script src="data.js"></script><script src="shared.js"></script><script src="a.js"></script>
+<script>
+const NOTE = 'Compare Arkadia Finance savings on compute cost. Invoice totals include credits and discounts, so they won’t line up.';
+const S = { id: Q.get('state') === 'empty' ? null : Q.get('thread') || 'arkadia', active: 0, note: 'pending', pending: 2, open: innerWidth > 800 && Q.get('state') !== 'empty', stepsOpen: false, run: 0 };
+const T = () => THREADS.find((t) => t.id === S.id);
+
+function side() {
+  const row = (ic, t, x = '', a = '') => `<button class="row" ${a}>${icon(ic)}<span class="t grow">${t}</span>${x}</button>`;
+  let day = '';
+  $('#side').innerHTML = `<div class="bar"><span class="brand">${markA}orgbrain</span></div>
+  <nav>${row('plus', 'New chat', '', `data-new ${S.id ? '' : 'aria-current="page"'}`)}${row('bookmark', 'Memory', S.pending ? `<span class="ct">${S.pending} waiting</span>` : '', 'data-later')}${row('plug', 'Connectors', '', 'data-later')}${row('settings', 'Settings', '', 'data-later')}</nav>
+  <div id="chats">${THREADS.map((t) => `${t.day !== day ? `<h2>${day = t.day}</h2>` : ''}<button class="row" data-t="${t.id}" ${t.id === S.id ? 'aria-current="page"' : ''}><span class="t">${t.title}</span></button>`).join('')}</div>
+  <button class="acct" data-later><span class="av">MP</span><span class="grow"><b>Monica Patel</b><small>Admin, Redwood Inference</small></span>${icon('chevron-down', 'faint')}</button>`;
+}
+const composer = `<div class="box"><textarea rows="1" aria-label="Ask orgbrain" placeholder="Ask anything, or tell me something to remember"></textarea><button class="btn pri send" data-send aria-label="Send">${icon('arrow-up')}</button></div>`;
+const claimHTML = (text, i, on, live) => `<button class="claim f${i + 1} ${live ? "in" : ""}" data-c="${i}" aria-pressed="${on}">${esc(text)}</button>`;
+const stepsHTML = (t, open) => `<div class="steps" ${open ? 'data-open' : ''}><button data-steps aria-expanded="${open}">${icon('chevron-right', 'chev')}${stepSummary(t)}</button>${open ? `<ul>${t.steps.map((s) => { const [ic, x] = stepLine(s); return `<li class="st">${icon(ic)}<span class="t">${x}</span></li>`; }).join('')}</ul>` : ''}</div>`;
+const srcsHTML = (t) => `<div class="srcs">${threadDocs(t).map((k) => `<button class="src" data-d="${k}" aria-pressed="${S.open && k === PASSAGES[cites(t)[S.active]].doc}">${appIcon(DOCS[k].source)}<span class="t">${esc(docTitle(k))}</span></button>`).join('')}</div>`;
+function noteHTML() {
+  const done = S.note !== 'pending';
+  return `<div class="note"><div class="who">${icon('bookmark')}<span>${done ? 'Team note' : 'Remember this for the team?'}</span></div><div class="txt">${NOTE}</div><div class="who">From Monica Patel in this chat</div>
+  <footer>${done ? `<span class="${S.note === 'approved' ? 'ok' : 'muted'}">${S.note === 'approved' ? 'Approved. Everyone in Redwood Inference can find it now.' : 'Rejected. orgbrain won’t use it.'}</span>` : `<button class="btn pri" data-note="approved">Approve</button><button class="btn sec" data-note="rejected">Reject</button>`}</footer></div>`;
+}
+function main() {
+  const t = T(), m = $('#main');
+  const menu = `<button class="ib" id="menu" aria-label="Open menu">${icon('menu')}</button>`;
+  if (!t) {
+    m.innerHTML = `<div class="bar">${menu}<h1>New chat</h1></div><div id="empty"><div><h2>What do you want to know, Monica?</h2>${composer}<ul>${THREADS.slice(0, 4).map((x) => `<li><button data-ask="${x.id}">${icon('corner-down-right', 'faint')}<span class="t">${x.q}</span></button></li>`).join('')}</ul></div></div>`;
+    return;
+  }
+  m.innerHTML = `<div class="bar">${menu}<h1 class="t grow">${t.title}</h1><button class="btn sec" data-pane aria-pressed="${S.open}">${icon('panel-right')}Sources</button></div>
+  <div id="scroll"><div class="col"><div class="bub">${t.q}</div>${stepsHTML(t, S.stepsOpen)}${t.a.map(([x], i) => claimHTML(x, i, S.open && i === S.active)).join('')}${srcsHTML(t)}<p class="meta">${t.recorded ? 'Recorded orgbrain answer' : 'Sample answer, written from the real demo documents'}</p>
+  ${t.id === 'arkadia' ? `<div class="bub">Remember that for next time: compare them on compute cost, not the invoice.</div><p class="say">I wrote it up as a note. I’ll start using it once an admin approves it.</p>${noteHTML()}` : ''}</div></div><div id="comp">${composer}</div>`;
+}
+function docPane(scroll = true) {
+  const t = T(), e = $('#doc'); e.hidden = !S.open || !t; if (e.hidden) return;
+  const y0 = $('#body') ? $('#body').scrollTop : 0, all = cites(t), pid = all[S.active], k = PASSAGES[pid].doc, d = DOCS[k], ms = flagMarks(t, k);
+  e.innerHTML = `<div class="bar">${appIcon(d.source)}<span class="t grow">${APPS[d.source]}</span><button class="ib" data-go="-1" aria-label="Previous flag" ${S.active ? '' : 'disabled'}>${icon('chevron-right', 'back')}</button><span class="num muted" style="font-size:13px">${S.active + 1} of ${all.length}</span><button class="ib" data-go="1" aria-label="Next flag" ${S.active < all.length - 1 ? '' : 'disabled'}>${icon('chevron-right')}</button><button class="ib" data-close aria-label="Close document">${icon('x')}</button></div>
+  <div class="head"><h2 class="doc-t">${esc(docTitle(k))}</h2><div class="id mono t">${d.doc_id}</div></div>
+  <div class="page"><div id="body" tabindex="0"><div class="doc">${renderDoc(k, ms)}</div></div><div class="pedge"></div></div>`;
+  $('.back', e).style.transform = 'rotate(180deg)';
+  const b = $('#body'), page = $('.page', e);
+  let last = -100;
+  ms.map((m) => [m, $(`mark[data-p=${m.id}]`, b)]).sort((x, y) => x[1].offsetTop - y[1].offsetTop).forEach(([m, el]) => {
+    const y = Math.max(last + 28, 24 + (el.getBoundingClientRect().top - b.getBoundingClientRect().top + b.scrollTop) / b.scrollHeight * (page.clientHeight - 48)); last = y;
+    page.insertAdjacentHTML('beforeend', `<button class="pf f${m.i + 1}" data-c="${m.i}" aria-pressed="${m.i === S.active}" aria-label="Go to flag ${m.i + 1}" style="top:${Math.round(y)}px">${m.i + 1}</button>`);
+  });
+  if (scroll) { const el = $(`mark[data-p=${pid}]`, b); b.scrollTop = el.getBoundingClientRect().top - b.getBoundingClientRect().top - 96; } else b.scrollTop = y0;
+}
+function draw(keep) { const y = keep && $('#scroll') ? $('#scroll').scrollTop : 0; side(); main(); docPane(); if ($('#scroll')) $('#scroll').scrollTop = y; }
+async function ask(t, q = t.q) {
+  const run = ++S.run; Object.assign(S, { id: t.id, active: 0, open: false, stepsOpen: false }); side(); main(); docPane();
+  const col = $('.col'); col.innerHTML = `<div class="bub">${esc(q)}</div><div class="steps"><ul></ul></div>`;
+  const ul = $('ul', col);
+  for (const s of t.steps) { const [ic, x] = stepLine(s); $$('.spin', ul).forEach((e) => e.remove()); ul.insertAdjacentHTML('beforeend', `<li class="st in">${icon(ic)}<span class="t">${x}</span>${icon('loader-circle', 'spin')}</li>`); await wait(650); if (run !== S.run) return; }
+  $('.steps', col).outerHTML = stepsHTML(t, false);
+  for (let i = 0; i < t.a.length; i++) { col.insertAdjacentHTML('beforeend', claimHTML(t.a[i][0], i, false, true)); await wait(420); if (run !== S.run) return; }
+  S.open = innerWidth > 800; draw();
+}
+function submit() {
+  const ta = $('textarea'), q = ta.value.trim(); if (!q) return ta.focus();
+  const t = closest(q); if (t) ask(t, q); else { toast('This mockup has five prepared questions. Pick one from the list.'); }
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) { if (!e.target.closest('#side')) delete $('#side').dataset.open; return; }
+  const d = b.dataset;
+  if (b.id === 'menu') { $('#side').dataset.open = ''; return; }
+  if ('later' in d) toast(LATER);
+  else if ('new' in d) { S.run++; S.id = null; S.open = false; draw(); $('textarea').focus(); }
+  else if (d.t) { S.run++; Object.assign(S, { id: d.t, active: 0, open: innerWidth > 800, stepsOpen: false }); draw(); }
+  else if (d.ask) ask(THREADS.find((t) => t.id === d.ask));
+  else if ('send' in d) submit();
+  else if ('c' in d) { S.active = +d.c; S.open = true; draw(true); }
+  else if (d.d) { S.active = cites(T()).findIndex((p) => PASSAGES[p].doc === d.d); S.open = true; draw(true); }
+  else if (d.go) { S.active += +d.go; draw(true); }
+  else if ('close' in d) { S.open = false; draw(true); }
+  else if ('pane' in d) { S.open = !S.open; draw(true); }
+  else if ('steps' in d) { S.stepsOpen = !S.stepsOpen; draw(true); }
+  else if (d.note) { S.note = d.note; S.pending--; draw(true); }
+  if (d.t || 'new' in d) delete $('#side').dataset.open;
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && e.target.matches('textarea')) { e.preventDefault(); submit(); }
+  if (e.key === 'Escape') { if ('open' in $('#side').dataset) delete $('#side').dataset.open; else if (S.open) { S.open = false; draw(true); } }
+});
+draw(); document.fonts.ready.then(() => docPane()); addEventListener('resize', () => docPane(false));
+if (Q.has('noanim')) document.body.classList.add('noanim');
+</script></body></html>

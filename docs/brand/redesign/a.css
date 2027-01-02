@@ -1,0 +1,20 @@
+/* Direction A, Flags. A claim and the passage behind it carry the same page-flag colour. */
+:root{
+  --sans:'Schibsted Grotesk',system-ui,sans-serif;--mono:'JetBrains Mono',ui-monospace,monospace;
+  --r-s:6px;--r:8px;--r-l:12px;
+  --bg:#fcfdfc;--surface:#fff;--side:#f4f6f5;--hover:#ebeeec;--sel:#e4e9e6;--line:#e3e7e5;--line-2:#d0d6d3;--line-3:#9aa49f;
+  --text:#131816;--muted:#535d58;--faint:#626c67;--pri:#131816;--on-pri:#fff;--pri-h:#2b3430;--ok:#15703f;--wait:#a14408;
+  --f1:#ffd43b;--f2:#ff7b66;--f3:#62aefc;--f4:#b59bff;
+  --t1:#fff1b0;--t2:#ffdfd9;--t3:#d9ebff;--t4:#e9e1ff;
+  --cloth:#1f5747;--cloth-2:#174236;--paper:#fbfbf8;--edge:#e4e5e0;--edge-2:#b9bdb6;
+  color-scheme:light}
+[data-theme=dark]{
+  --bg:#0e1110;--surface:#151918;--side:#0e1110;--hover:#1e2422;--sel:#252c29;--line:#232a27;--line-2:#37403c;--line-3:#6d7873;
+  --text:#ecf0ee;--muted:#a3ada8;--faint:#8f9994;--pri:#ecf0ee;--on-pri:#0e1110;--pri-h:#fff;--ok:#5cc58c;--wait:#f29b62;
+  --f1:#f5c932;--f2:#f57361;--f3:#5aa5f2;--f4:#a98df5;
+  --t1:#443a12;--t2:#48231e;--t3:#18324d;--t4:#322a54;
+  --cloth:#18463a;--cloth-2:#10332a;--paper:#e9ebe6;--edge:#cfd2cb;--edge-2:#8f958d;
+  color-scheme:dark}
+.f1{--f:var(--f1);--tint:var(--t1)}.f2{--f:var(--f2);--tint:var(--t2)}.f3{--f:var(--f3);--tint:var(--t3)}.f4{--f:var(--f4);--tint:var(--t4)}
+.brand{display:flex;align-items:center;gap:8px;font-size:16px;line-height:24px;font-weight:600;letter-spacing:-.01em}
+.mk{width:20px;height:20px;display:block;flex:none}

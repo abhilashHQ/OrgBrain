@@ -1,0 +1,49 @@
+<!doctype html><meta charset="utf-8"><title>running</title><pre id="o">running</pre>
+<script>
+// Loads every mockup in frames, in both themes at three widths, and reports what's off grid, clipped, misaligned or low contrast.
+const lum = (c) => { const v = c.map((x) => { x /= 255; return x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
+const rgb = (s) => (s.match(/[\d.]+/g) || []).map(Number);
+const bgOf = (e, w) => { for (; e; e = e.parentElement) { const c = rgb(w.getComputedStyle(e).backgroundColor); if (c.length === 3 || c[3] === 1) return c.slice(0, 3); } return [255, 255, 255]; };
+async function check([url, width], tries = 0) {
+  const f = document.createElement('iframe'); f.style.cssText = `position:absolute;left:0;top:0;border:0;width:${width}px;height:900px;opacity:.01;pointer-events:none`;
+  const loaded = new Promise((r) => { f.onload = r; }); f.src = url; document.body.append(f); await loaded;
+  const w = f.contentWindow, d = f.contentDocument, bad = [];
+  for (let i = 0; d && i < 50 && !d.querySelector('h1,.sk'); i++) await new Promise((r) => setTimeout(r, 100));
+  if (!d?.querySelector('h1,.sk') && tries < 4) { f.remove(); return check([url, width], tries + 1); } // the small dev server drops connections when many frames load at once
+  await Promise.all(['500 16px "Funnel Display"', '16px "Funnel Sans"'].map((x) => d.fonts.load(x))); await d.fonts.ready; await new Promise((r) => setTimeout(r, 900));
+  const R = (e) => e.getBoundingClientRect(), all = (s) => [...d.querySelectorAll(s)].filter((e) => R(e).width > 0 && e.checkVisibility({ visibilityProperty: true }));
+  const same = (n, v) => { if (v.length && Math.max(...v) - Math.min(...v) > .6) bad.push(`${n}: ${[...new Set(v.map((x) => x.toFixed(1)))].join(', ')}`); };
+  if (d.documentElement.scrollWidth > w.innerWidth) bad.push(`page overflows: ${d.documentElement.scrollWidth}`);
+  if (!d.fonts.check('500 16px "Funnel Display"') || !d.fonts.check('16px "Funnel Sans"')) bad.push('font missing');
+  if (!all('h1,.sk').length) bad.push('page did not render');
+  if (url.startsWith('c-app')) {
+    same('page left', all('.ph h1, .teach, .tabs, .mem .mt, .cn .ch, .sum, .sh, .drop, .set h2, .pg .fail, .sk').map((e) => R(e).left)); same('page right', all('.teach, .list, .drop, .set, .pg .fail').filter((e) => !e.closest('.set') || e.matches('.set')).map((e) => R(e).right)); same('settings column', all('.set>div:last-child').map((e) => R(e).left)); same('row buttons', all('.mb, .ch>.btn').map((e) => R(e).right * (width > 800)));
+    if (d.querySelector('#scroll') && d.querySelector('#scroll').scrollWidth > d.querySelector('#scroll').clientWidth) bad.push('page scrolls sideways');
+    same('thread left', all('.col h1, .steps, .srcs, .note, #comp .box, #empty h1, #empty .box').map((e) => R(e).left)); same('thread right', all('.srcs, .bub, .note, #comp .box').map((e) => R(e).right));
+    same('sidebar icons', all('#side nav .row>.i').map((e) => R(e).left)); same('bar bottoms', all('.bar').map((e) => R(e).bottom));
+    if (d.querySelector('#comp') && w.innerHeight - R(d.querySelector('#comp')).bottom > 1) bad.push('composer is not at the bottom');
+  }
+  for (const e of all('.list>li, .ac, .ln, .ask, .fail, .cp, .teach>div')) { const r = R(e).right; for (const k of e.children) if (R(k).right > r + .6) bad.push(`sticks out ${(R(k).right - r).toFixed(1)}px: ${e.innerText.slice(0, 20)}`); }
+  for (const e of all('.ac')) { const m = e.querySelector('.pop'); if (m && R(m).left < R(e).left + R(e).width / 2) bad.push('account menu wrapped'); }
+  if (url.startsWith('c-auth')) same('form left', all('h1, .p, label, input, form .btn, .alt').map((e) => R(e).left));
+  if (url.includes('site')) {
+    same('left edge', all('.nav .brand, .play, #field, .part-h h2, .reads, .ver-a, .inst, .needs, .foot .brand, #access h2').map((e) => R(e).left)); same('right edge', all('.nav .btn.pri, .play, #field, .docs, .inst, .scores').map((e) => R(e).right));
+    same('tiles left', all('.l .tile').map((e) => (width > 960 ? R(e).left : R(e).top))); same('tiles right', all('.r .tile').map((e) => (width > 960 ? R(e).right : R(e).top))); same('door cards', width > 960 ? all('.door .card').map((e) => R(e).bottom) : []);
+    all('.door .card, .play').forEach((e) => { const i = e.matches('.play') ? e.querySelector('.ask-a') : e.lastElementChild; if (i.scrollHeight > i.clientHeight + 1) bad.push(`content cut in ${e.className}`); if (e.scrollHeight > e.clientHeight + 1) bad.push(`content cut in ${e.className} card`); });
+    const px = (c) => { const g = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < g.length; i += 400) n += g[i] > 0; return n; }; for (const c of all('#field, .ver canvas')) if (!px(c)) bad.push('empty canvas');
+  }
+  all('button,.btn,.row,.bar,.card-h,textarea,.nav .wrap').forEach((e) => { if (e.closest('.block,.tray')) return; const h = R(e).height; if (Math.abs(h / 4 - Math.round(h / 4)) > .02) bad.push(`height ${h.toFixed(1)}: ${e.className} ${e.innerText.slice(0, 20)}`); });
+  all('.row,.btn,.tab,.st,.bar,.src,.card-h,.lay-h,.steps button,.seg button,.acct,.ib').forEach((e) => { if (e.closest('.block')) return; const i = [...e.children].find((x) => x.matches('.i,.app')); if (!i || !R(i).width) return; const off = R(i).top + R(i).height / 2 - (R(e).top + R(e).height / 2); if (Math.abs(off) > 1) bad.push(`icon ${off.toFixed(1)}px off centre: ${e.innerText.slice(0, 20)}`); });
+  all('button,h1,h2,h3,.btn,.brand,b,p').forEach((e) => { if (e.closest('.block') || e.scrollWidth <= e.clientWidth + 1 || !e.clientWidth || e.querySelector('.t') || e.matches('.t,.tile,.ask-q button') || w.getComputedStyle(e).display === 'inline') return; bad.push(`clipped: ${e.innerText.slice(0, 24)}`); });
+  all('.ask-a').forEach((e) => { if (e.scrollHeight > e.clientHeight + 1) bad.push(`answer cut by ${e.scrollHeight - e.clientHeight}px`); });
+  const seen = new Set(), tw = d.createTreeWalker(d.body, 4);
+  while (tw.nextNode()) { const e = tw.currentNode.parentElement; if (!tw.currentNode.data.trim() || e.closest('script,style,:disabled,.top') || (e.closest('.ver.off') && !e.matches('.ver-s')) || !R(e).width) continue; const a = lum(rgb(w.getComputedStyle(e).color).slice(0, 3)), b = lum(bgOf(e, w)), c = (Math.max(a, b) + .05) / (Math.min(a, b) + .05); if (c < 4.5) seen.add(`contrast ${c.toFixed(2)}: ${tw.currentNode.data.trim().slice(0, 24)}`); }
+  bad.push(...seen); f.remove();
+  return `${bad.length ? 'FAIL' : 'ok  '} ${width} ${url}${bad.map((b) => `\n       ${b}`).join('')}`;
+}
+const jobs = [];
+for (const theme of ['light', 'dark']) for (const w of [1440, 1280, 390]) { for (const s of ['thread=arkadia', 'thread=arkadia&doc', 'thread=canary&doc', 'thread=ttl', 'thread=rotation&doc', 'thread=gl', 'state=empty', 'state=empty&ws=own', 'view=memory', 'view=memory&state=loading', 'view=memory&state=error', 'view=memory&ws=own', 'view=connectors', 'view=connectors&ws=demo', 'view=connectors&state=loading', 'view=connectors&state=error', 'view=settings', 'view=settings&state=error', 'state=running', 'state=queued', 'state=failed', 'state=dropped', 'state=stopped', 'state=loading', 'state=missing']) jobs.push([`c-app.html?theme=${theme}&${s}`, w]); for (const s of ['login', 'login&state=error', 'setup', 'invite', 'invite&state=loading', 'invite&state=expired', 'invite&state=error', '404']) jobs.push([`c-auth.html?theme=${theme}&page=${s}`, w]); jobs.push([`c-site.html?still&theme=${theme}`, w]); }
+// ?part=0/4 runs one quarter, so four windows can share the work
+const [part, of] = (new URLSearchParams(location.search).get('part') || '0/1').split('/').map(Number); jobs.splice(0, jobs.length, ...jobs.filter((_, i) => i % of === part));
+(async () => { const out = []; for (let i = 0; i < jobs.length; i += 4) { out.push(...await Promise.all(jobs.slice(i, i + 4).map((j) => check(j).catch((e) => `FAIL ${j[1]} ${j[0]}\n       audit error: ${e.message}`)))); document.title = `${out.length}/${jobs.length}`; } document.getElementById('o').textContent = out.join('\n'); document.title = `done, ${out.filter((x) => x.startsWith('FAIL')).length} of ${jobs.length} failed`; })();
+</script>

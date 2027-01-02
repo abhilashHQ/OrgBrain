@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>orgbrain: pick an object</title>
+<script>const q=new URLSearchParams(location.search);document.documentElement.dataset.theme=q.get('theme')||'light'</script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@400;500;600&family=Funnel+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../base.css"><link rel="stylesheet" href="../c.css"><link rel="stylesheet" href="page.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head><body>
+<header class="nav"><div class="wrap"><a class="brand"><span id="mark"></span>orgbrain</a>
+<nav><a>What it reads</a><a>Answers</a><a>Memory</a><a>Access</a><a>Quality</a></nav>
+<a class="btn sec">GitHub</a><a class="btn pri">Run it</a></div></header>
+<main class="wrap">
+<section class="hero"><div class="copy"><h1>Ask your company anything</h1>
+<p class="sub">Plug in your chat, email, tickets and docs. Every line of the answer shows its source, and it remembers what you approve.</p>
+<div class="cta"><a class="btn pri lg">Run it yourself</a><a class="btn sec lg">View the code</a></div></div>
+<canvas id="obj" aria-hidden="true"></canvas></section>
+<section class="play"><div class="a"><div class="ask-q" id="qs"></div><div id="ans"></div></div>
+<div class="d"><header id="dh"></header><div class="b" id="db"></div></div></section>
+</main>
+<div class="pick" role="group" aria-label="Pick an object"><button data-o="binder">Binder</button><button data-o="ball">Cord ball</button><button data-o="drawer">Card drawer</button><i></i><button id="theme">Dark</button></div>
+<script type="module" src="page.js"></script>
+</body></html>

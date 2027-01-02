@@ -1,0 +1,12 @@
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(new URL('../../../../web/package.json', import.meta.url))('playwright');
+const b = await chromium.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist'] });
+const list = (process.argv[2] || 'engraved:light,halftone:light,paper:light').split(',');
+await Promise.all([0, 1, 2].map(async () => { while (list.length) { const s = list.shift();
+  const [o, theme, size] = s.split(':'), p = await b.newPage({ viewport: size === 'phone' ? { width: 390, height: 844 } : { width: 1440, height: 900 } });
+  p.on('console', (m) => m.type() === 'error' && console.log(o, m.text())); p.on('pageerror', (e) => console.log(o, e.message)); p.on('response', (r) => r.status() > 399 && console.log(r.url()));
+  await p.goto(`http://localhost:8767/round3/index.html?o=${o}&theme=${theme}&hold=${size==='phone'?'':size||''}`); await p.waitForTimeout(6000);
+  console.log(o, await p.evaluate(() => document.documentElement.scrollWidth - innerWidth));
+  await p.screenshot({ path: `${process.env.TEMP}/r3-${o}-${theme}${size ? '-' + size : ''}.png` });
+await p.close(); } }));
+await b.close();

@@ -1,0 +1,15 @@
+/* Direction B, Core. The record is a drilled core: every layer is a document, and each answer runs down to the layers it used. */
+:root{
+  --sans:'Instrument Sans',system-ui,sans-serif;--mono:'IBM Plex Mono',ui-monospace,monospace;
+  --r-s:4px;--r:6px;--r-l:8px;
+  --bg:#f4f5f6;--surface:#fff;--side:#eceef0;--hover:#e6e9ec;--sel:#dfe3e7;--line:#dcdfe3;--line-2:#c6cbd1;--line-3:#8f98a1;
+  --text:#14181c;--muted:#4d565f;--faint:#59626b;--pri:#a33d1f;--on-pri:#fff;--pri-h:#8a3118;--ok:#23683f;
+  --tint:#f9dfc9;--cloth:#dfe2e4;
+  color-scheme:light}
+[data-theme=dark]{
+  --bg:#121416;--surface:#1a1d20;--side:#16191b;--hover:#22262a;--sel:#2a2f34;--line:#272c30;--line-2:#3b4248;--line-3:#6f7981;
+  --text:#eceef0;--muted:#a4acb3;--faint:#949da5;--pri:#e58058;--on-pri:#17110e;--pri-h:#f09068;--ok:#6cc08c;
+  --tint:#55301c;--cloth:#1b1f22;
+  color-scheme:dark}
+.brand{display:flex;align-items:center;gap:8px;font-size:16px;line-height:24px;font-weight:600;letter-spacing:-.01em}
+.mk{width:20px;height:20px;display:block;flex:none}

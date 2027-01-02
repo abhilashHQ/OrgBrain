@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>orgbrain</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Funnel+Display:wght@400;500;600&family=Funnel+Sans:wght@400;500;600;700&family=Spline+Sans+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="base.css"><link rel="stylesheet" href="c.css">
+<style>
+:root{--bad:#c02a1b}[data-theme=dark]{--bad:#ff8f80}
+body{min-height:100dvh;display:flex;flex-direction:column}
+.top{height:72px;padding:0 24px;display:flex;align-items:center;flex:none}
+main{flex:1;display:grid;place-items:center;padding:24px 24px 96px}
+.a{width:100%;max-width:360px}.a.w{max-width:560px}
+h1{font-size:40px;line-height:44px;font-weight:500;letter-spacing:-.035em;text-wrap:balance}
+.a.w h1{font-size:72px;line-height:72px;letter-spacing:-.045em}
+.p{font-size:16px;line-height:24px;color:var(--muted);margin-top:12px;text-wrap:pretty}.p b{color:var(--text);font-weight:600;overflow-wrap:anywhere}
+form{display:grid;gap:20px;margin-top:32px}
+label{display:block;font-size:14px;line-height:20px;font-weight:600}
+input{display:block;width:100%;height:48px;margin-top:8px;padding:0 16px;border-radius:var(--r);box-shadow:inset 0 0 0 1px var(--line-3);font-size:16px;line-height:24px;font-weight:400}
+input:focus{outline:2px solid var(--pri);outline-offset:-1px}input::placeholder{color:var(--faint)}
+.btn.lg{width:100%}.a.w .btn.lg{width:auto;margin-top:32px}
+.er{color:var(--bad);font-size:14px;line-height:20px}
+.alt{font-size:14px;line-height:20px;color:var(--muted);margin-top:24px}.alt a{color:var(--text);font-weight:600;text-decoration:underline;text-underline-offset:4px}
+.sk i{display:block;height:16px;border-radius:8px;background:var(--sel);margin-top:16px;animation:sk 1.4s ease-in-out infinite}@keyframes sk{50%{opacity:.45}}
+@media(max-width:600px){main{padding:24px 16px 48px;place-items:start center}.top{padding:0 16px}h1{font-size:32px;line-height:36px}.a.w h1{font-size:48px;line-height:48px}}
+</style></head><body><div class="top"><a class="brand" id="home"></a></div><main></main>
+<script src="icons.js"></script><script src="data.js"></script><script src="shared.js"></script><script src="c-mark.js"></script>
+<script>
+const P = Q.get('page') || 'login', E = Q.get('state'), th = document.documentElement.dataset.theme, to = (p) => `c-auth.html?page=${p}&theme=${th}`, app = `c-app.html?theme=${th}`;
+$('#home').innerHTML = `${MARK}orgbrain`; $('#home').href = `c-site.html?theme=${th}`;
+const f = (n, t, type = 'text', ph = '') => `<label>${t}<input name="${n}" type="${type}" placeholder="${ph}" autocomplete="off" required></label>`;
+// a local mockup: nothing typed here is sent or stored
+const V = {
+  login: () => `<h1>Log in</h1><form>${f('e', 'Email', 'email')}${f('p', 'Password', 'password')}<p class="er" role="alert" ${E === 'error' ? '' : 'hidden'}>Wrong email or password.</p><button class="btn pri lg">Log in</button></form><p class="alt">No account? Ask an admin for an invite link.</p>`,
+  setup: () => `<h1>Set up orgbrain</h1><p class="p">This makes your workspace and its first admin, which is you.</p><form>${f('w', 'Workspace name', 'text', 'Harbor Labs')}${f('n', 'Your name')}${f('e', 'Email', 'email')}${f('p', 'Password', 'password')}<button class="btn pri lg">Create workspace</button></form><p class="alt">Already set up? <a href="${to('login')}">Log in</a></p>`,
+  invite: () => E === 'loading' ? '<h1>Checking your invite</h1><div class="sk" role="status" aria-label="Loading"><i style="width:80%"></i><i style="width:56%"></i></div>' : E === 'expired' ? `<h1>This invite has expired</h1><p class="p">Links last 7 days. Ask your admin for a new one.</p><p class="alt">Already joined? <a href="${to('login')}">Log in</a></p>` : E === 'error' ? `<h1>This invite doesn’t work</h1><p class="p">It was already used or revoked. Ask your admin for a new link.</p><p class="alt">Already joined? <a href="${to('login')}">Log in</a></p>` : `<h1>Join Harbor Labs</h1><p class="p">You’re invited as <b>ethan@harborlabs.example</b>. If you already have an account, enter your current password.</p><form>${f('n', 'Your name')}${f('p', 'Password', 'password')}<button class="btn pri lg">Accept invite</button></form><p class="alt">Already joined? <a href="${to('login')}">Log in</a></p>`,
+  404: () => `<h1>There’s nothing at this address</h1><p class="p">The page moved, or it was never written down.</p><a class="btn pri lg" href="${app}">Back to chat</a>`,
+};
+$('main').innerHTML = `<div class="a ${P === '404' ? 'w' : ''}">${V[P]()}</div>`;
+$('form')?.addEventListener('submit', (e) => { e.preventDefault(); location.href = `${app}&${P === 'setup' ? 'ws=own&state=empty' : P === 'invite' ? 'ws=own&state=empty' : 'state=empty'}`; });
+</script></body></html>

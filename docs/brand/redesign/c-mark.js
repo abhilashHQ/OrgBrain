@@ -1,0 +1,1 @@
+const MARK = '<svg class="mk" viewBox="0 0 24 24" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke="#2b5cf0" d="M6 12.5a3.2 3.2 0 0 0 0 6.4h7.2v2"/><path stroke="#ffc02e" d="M17.6 12.5H6"/><path stroke="#f0452f" d="M8 6h9.6a3.2 3.2 0 0 1 0 6.4"/></svg>';

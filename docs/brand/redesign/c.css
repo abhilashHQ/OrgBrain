@@ -1,0 +1,22 @@
+/* Round two, the brain. The page stays plain white or near black; colour only lives in the cords, one per app. */
+:root{
+  --sans:'Funnel Sans',system-ui,sans-serif;--disp:'Funnel Display',var(--sans);--mono:'Spline Sans Mono',ui-monospace,monospace;
+  --r-s:8px;--r:12px;--r-l:20px;
+  --bg:#fff;--surface:#fff;--side:#f6f7fa;--hover:#f1f2f6;--sel:#e9ebf1;--line:#e7e8ee;--line-2:#d3d5de;--line-3:#9ba0ad;
+  --text:#13151b;--muted:#555a67;--faint:#686d7a;--pri:#2648d8;--on-pri:#fff;--pri-h:#1b38b4;--ok:#137245;--mix:26%;
+  --lift:0 1px 2px #13151b0f,0 24px 48px -24px #13151b38;color-scheme:light}
+[data-theme=dark]{
+  --bg:#0d0f13;--surface:#14171d;--side:#111419;--hover:#1c2028;--sel:#252a34;--line:#21252e;--line-2:#363c48;--line-3:#6e7585;
+  --text:#eff1f6;--muted:#a5abb9;--faint:#8f95a4;--pri:#93a8ff;--on-pri:#0d0f13;--pri-h:#b0c0ff;--ok:#5fcb93;--mix:34%;
+  --lift:0 1px 2px #0006,0 24px 48px -24px #000c;color-scheme:dark}
+h1,h2,h3,.disp{font-family:var(--disp)}
+.btn{border-radius:999px;padding:0 16px}.btn.lg{height:48px;padding:0 24px;font-size:16px;line-height:24px}
+.brand{display:flex;align-items:center;gap:8px;font:600 20px/24px var(--disp);letter-spacing:-.02em}
+.mk{width:24px;height:24px;display:block;flex:none}
+canvas{display:block}
+mark{background:color-mix(in srgb,var(--c) var(--mix),transparent);border-radius:4px}
+/* a short piece of cord */
+.cord{display:block;flex:none;border-radius:99px;background:repeating-linear-gradient(var(--dir,0deg),#0000 0 5px,#0000002e 5px 6px),var(--c)}
+.claim{position:relative;display:block;width:100%;border-radius:var(--r)}
+.claim:hover{background:var(--hover)}.claim[aria-pressed=true]{background:color-mix(in srgb,var(--c) calc(var(--mix) - 12%),transparent)}
+.av.bot{background:none}

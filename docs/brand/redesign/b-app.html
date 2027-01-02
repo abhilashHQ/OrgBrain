@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>orgbrain, ask</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="base.css"><link rel="stylesheet" href="b.css">
+<style>
+body{height:100dvh;overflow:hidden;display:flex;flex-direction:column}
+.bar{height:48px;flex:none;display:flex;align-items:center;gap:4px;padding:0 24px;border-bottom:1px solid var(--line);background:var(--bg);position:relative;z-index:5}
+.bar .brand{margin-right:20px}
+.tab{height:32px;padding:0 12px;border-radius:var(--r);font-size:14px;line-height:20px;color:var(--muted);display:flex;align-items:center;gap:8px}
+.tab:hover{color:var(--text);background:var(--hover)}.tab[aria-current]{color:var(--text);font-weight:500;background:var(--sel)}
+.tab .ct{font-size:12px;line-height:16px;color:var(--pri);font-weight:500}
+#work{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 64px 32px 24px minmax(0,46%);position:relative}
+#ans{flex:1;overflow-y:auto;scrollbar-width:none;grid-column:1;padding:32px 0 32px 24px;min-height:0}
+#left{grid-column:1;grid-row:1;min-height:0;display:flex;flex-direction:column}
+#ans>div{max-width:600px;margin-left:auto}
+#q{font-size:28px;line-height:36px;font-weight:600;letter-spacing:-.02em;text-wrap:balance;margin-bottom:12px}
+.steps button{display:flex;align-items:center;gap:8px;height:20px;font-size:13px;line-height:20px;color:var(--muted)}.steps button:hover{color:var(--text)}
+.steps[data-open] .chev{transform:rotate(90deg)}.steps ul{padding-top:12px;display:flex;flex-direction:column;gap:8px}
+.steps{margin-bottom:20px}
+.claim{display:block;width:100%;font-size:16px;line-height:24px;padding:12px;margin:0 0 4px -12px;border-radius:var(--r);width:calc(100% + 12px)}
+.claim:hover{background:var(--hover)}.claim[aria-pressed=true]{background:var(--surface);box-shadow:0 0 0 1px var(--line-2)}
+.meta{font-size:12px;line-height:16px;color:var(--faint);margin:12px 0 0}
+.next{border-top:1px solid var(--line);margin-top:32px;padding-top:24px;display:flex;flex-direction:column;gap:12px}
+.next h2{font-size:20px;line-height:28px;font-weight:600;letter-spacing:-.01em}.say{font-size:16px;line-height:24px}
+#comp{padding:12px 0 24px 24px;flex:none}
+.box{max-width:600px;margin-left:auto;display:flex;align-items:flex-end;gap:8px;padding:8px;border-radius:var(--r-l);background:var(--surface);box-shadow:0 0 0 1px var(--line-2)}
+.box:focus-within{box-shadow:0 0 0 1px var(--text)}
+.box textarea{flex:1;min-width:0;resize:none;height:32px;padding:4px 8px;font-size:16px;line-height:24px;outline:none}.box textarea::placeholder{color:var(--faint)}
+.send{width:32px;padding:0}
+#core{grid-column:3;grid-row:1;position:relative}#core canvas{position:absolute;inset:0;width:32px;height:100%}
+#wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
+#wires path{fill:none;stroke:var(--line-3);stroke-width:1}#wires path.on{stroke:var(--text);stroke-width:1.5}#wires circle{fill:var(--line-3)}#wires circle.on{fill:var(--text)}
+#ev{grid-column:5;grid-row:1;display:flex;flex-direction:column;min-height:0;padding:0 24px 0 0}
+.lay{border-bottom:1px solid var(--line);flex:none;display:flex;flex-direction:column;min-height:0}
+.lay.open{flex:1}
+.lay-h{display:flex;align-items:center;gap:8px;min-height:56px;width:100%;padding:8px 0;font-size:14px;line-height:20px}
+.lay-h:hover .t{text-decoration:underline;text-underline-offset:3px}
+.lay-h b{font-weight:500;display:block}.lay-h small{display:block;font-size:12px;line-height:16px;color:var(--muted)}
+.lay-b{flex:1;min-height:0;overflow-y:auto;background:var(--surface);border:1px solid var(--line-2);border-radius:var(--r-l);padding:24px 32px;margin-bottom:16px}
+.lay.open mark:not(.on){background:none;box-shadow:inset 0 -2px 0 var(--line-3)}
+#pop{position:absolute;right:24px;top:44px;width:336px;background:var(--surface);border-radius:var(--r-l);box-shadow:0 0 0 1px var(--line-2),0 16px 32px -12px #0004;padding:8px}
+#pop h2{font-size:12px;line-height:16px;font-weight:500;color:var(--faint);padding:8px}
+.row{display:flex;align-items:center;height:32px;padding:0 8px;width:100%;border-radius:var(--r-s)}.row:hover{background:var(--hover)}.row[aria-current]{background:var(--sel);font-weight:500}
+#empty{flex:1;display:flex;flex-direction:column;justify-content:center;padding:24px;grid-column:1/-1}
+#empty>div{width:100%;max-width:720px;margin:0 auto}#empty h1{font-size:40px;line-height:44px;font-weight:600;letter-spacing:-.03em;margin-bottom:24px}
+#empty canvas{display:block;width:100%;height:32px;margin-bottom:32px;border-radius:2px}
+#empty .box{max-width:none}#empty ul{margin-top:16px}#empty li button{display:flex;align-items:center;gap:12px;width:100%;height:48px;border-bottom:1px solid var(--line)}#empty li button:hover{color:var(--pri)}
+.shut{display:none}
+@media(max-width:1000px){.bar{padding:0 16px;overflow-x:auto;scrollbar-width:none}.bar .brand{margin-right:8px}.tab.sm{display:none}#work{grid-template-columns:24px 1fr}#core{grid-column:1;margin-left:0}#core canvas{width:12px}#wires{display:none}#left{grid-column:2}#ans{padding:24px 16px 24px 8px}#comp{padding:8px 16px 16px 8px}#q{font-size:20px;line-height:28px}.claim{margin-left:0;width:100%}#ans>div,.box{margin:0}
+#ev{position:fixed;inset:0;z-index:20;background:var(--bg);padding:0 16px;transform:translateY(100%);visibility:hidden;transition:transform .24s}#ev[data-open]{transform:none;visibility:visible}.shut{display:flex;align-items:center;justify-content:space-between;height:48px;flex:none;border-bottom:1px solid var(--line)}.lay-b{padding:16px}#pop{position:fixed;left:16px;right:16px;width:auto;top:52px}#empty{grid-column:1/-1;padding:16px}#empty h1{font-size:28px;line-height:36px}}
+</style></head><body>
+<header class="bar"></header><div id="work"></div>
+<script src="icons.js"></script><script src="data.js"></script><script src="shared.js"></script><script src="b.js"></script>
+<script>
+const NOTE = 'Compare Arkadia Finance savings on compute cost. Invoice totals include credits and discounts, so they won’t line up.';
+const S = { id: Q.get('state') === 'empty' ? null : Q.get('thread') || 'arkadia', active: 0, note: 'pending', pending: 2, steps: false, run: 0, shown: 99, sheet: false };
+const T = () => THREADS.find((t) => t.id === S.id);
+const composer = `<div class="box"><textarea rows="1" aria-label="Ask orgbrain" placeholder="Ask anything, or tell me something to remember"></textarea><button class="btn pri send" data-send aria-label="Send">${icon('arrow-up')}</button></div>`;
+function bar() {
+  const tab = (t, x = '', a = 'data-later') => `<button class="tab sm" ${a}>${t}${x}</button>`;
+  $('.bar').innerHTML = `<span class="brand">${markB}orgbrain</span>${tab('Ask', '', 'aria-current="page" data-new')}${tab('Memory', S.pending ? `<span class="ct">${S.pending}</span>` : '')}${tab('Connectors')}${tab('Settings')}<span class="grow"></span><button class="tab" data-pop aria-expanded="false">${icon('history')}Earlier</button><button class="btn sec" data-new>${icon('plus')}New</button><button class="av" data-later aria-label="Monica Patel, account" style="margin-left:8px;width:28px;height:28px">MP</button>`;
+}
+function noteHTML() {
+  const done = S.note !== 'pending';
+  return `<div class="note"><div class="who">${icon('bookmark')}<span>${done ? 'Team note' : 'Remember this for the team?'}</span></div><div class="txt">${NOTE}</div><div class="who">From Monica Patel in this chat</div><footer>${done ? `<span class="${S.note === 'approved' ? 'ok' : 'muted'}">${S.note === 'approved' ? 'Approved. Everyone in Redwood Inference can find it now.' : 'Rejected. orgbrain won’t use it.'}</span>` : '<button class="btn pri" data-note="approved">Approve</button><button class="btn sec" data-note="rejected">Reject</button>'}</footer></div>`;
+}
+const stepsHTML = (t) => `<div class="steps" ${S.steps ? 'data-open' : ''}><button data-steps aria-expanded="${S.steps}">${icon('chevron-right', 'chev')}${stepSummary(t)}</button>${S.steps ? `<ul>${t.steps.map((s) => { const [ic, x] = stepLine(s); return `<li class="st">${icon(ic)}<span class="t">${x}</span></li>`; }).join('')}</ul>` : ''}</div>`;
+const claimHTML = (x, i, live) => `<button class="claim ${live ? "in" : ""}" data-c="${i}" aria-pressed="${i === S.active}">${esc(x)}</button>`;
+function draw(keep) {
+  const t = T(), w = $('#work'), y = keep && $('#ans') ? $('#ans').scrollTop : 0; bar();
+  if (!t) {
+    w.innerHTML = `<div id="empty"><div><canvas></canvas><h1>What do you want to know, Monica?</h1>${composer}<ul>${THREADS.slice(0, 4).map((x) => `<li><button data-ask="${x.id}">${icon('corner-down-right', 'faint')}<span class="t">${x.q}</span></button></li>`).join('')}</ul></div></div>`;
+    const c = $('#empty canvas'), ks = Object.keys(MIN).slice(0, 9); paintCore(c, c.clientWidth, 32, { seed: 4, bands: ks.map((k, i) => ({ at: 28 + i * c.clientWidth / 9.4, size: 14 + (i * 7) % 24, kind: k })) }); return;
+  }
+  w.innerHTML = `<div id="left"><div id="ans"><div><h1 id="q">${t.q}</h1>${stepsHTML(t)}<div id="cl">${t.a.map(([x], i) => claimHTML(x, i)).join('')}</div><p class="meta">${t.recorded ? 'Recorded orgbrain answer' : 'Sample answer, written from the real demo documents'}</p>${t.id === 'arkadia' ? `<div class="next"><h2>Remember that: compare them on compute cost, not the invoice.</h2><p class="say">I wrote it up as a note. I’ll start using it once an admin approves it.</p>${noteHTML()}</div>` : ''}</div></div><div id="comp">${composer}</div></div><div id="core"><canvas></canvas></div><section id="ev" aria-label="Sources" ${S.sheet ? 'data-open' : ''}></section><svg id="wires" aria-hidden="true"></svg>`;
+  $('#ans').scrollTop = y; $('#ans').onscroll = wires; evidence();
+}
+function evidence() {
+  const t = T(), pid = cites(t)[S.active], open = PASSAGES[pid].doc;
+  $('#ev').innerHTML = `<div class="shut"><b style="font-weight:600">Sources</b><button class="ib" data-shut aria-label="Close sources">${icon('x')}</button></div>` + threadDocs(t).map((k) => { const d = DOCS[k], ps = cites(t).filter((p) => PASSAGES[p].doc === k), on = k === open; return `<article class="lay ${on ? 'open' : ''}" data-k="${k}"><button class="lay-h" data-d="${k}" aria-expanded="${on}">${appIcon(d.source)}<span class="grow"><b class="t">${esc(docTitle(k))}</b><small class="t">${APPS[d.source]}, ${ps.length} passage${ps.length > 1 ? 's' : ''} used</small></span>${icon('chevron-down', 'faint')}</button>${on ? `<div class="lay-b" tabindex="0"><div class="doc">${renderDoc(k, ps.map((id) => ({ id, style: '' })))}</div></div>` : ''}</article>`; }).join('');
+  const b = $('.lay-b'), m = $(`mark[data-p=${pid}]`, b); m.classList.add('on'); b.scrollTop = m.getBoundingClientRect().top - b.getBoundingClientRect().top - 96;
+  b.onscroll = wires; paint(); wires();
+}
+function paint() {
+  const h = $('#work').clientHeight, c = $('#core canvas'); if (!c.offsetWidth) return; const top = $('#work').getBoundingClientRect().top;
+  paintCore(c, h, c.offsetWidth, { vertical: true, seed: 7, bands: $$('.lay').map((l) => { const r = $('.lay-h', l).getBoundingClientRect(); return { at: r.top - top + 8, size: r.height - 16, kind: DOCS[l.dataset.k].source }; }) });
+}
+function wires() {
+  const s = $('#wires'), w = $('#work').getBoundingClientRect(), ans = $('#ans').getBoundingClientRect(), core = $('#core').getBoundingClientRect(), t = T(); if (!s || innerWidth <= 1000) return;
+  const x1 = core.left - w.left, out = [];
+  $$('.claim').forEach((c, i) => {
+    const r = c.getBoundingClientRect(), y = Math.round(r.top + r.height / 2 - w.top) + .5; if (r.top + r.height / 2 < ans.top || r.top + r.height / 2 > ans.bottom) return;
+    const k = PASSAGES[cites(t)[i]].doc, same = cites(t).map((p, j) => PASSAGES[p].doc === k ? j : -1).filter((j) => j >= 0), h = $(`.lay[data-k=${k}] .lay-h`).getBoundingClientRect();
+    const ty = Math.round(h.top - w.top + h.height / 2 + (same.indexOf(i) - (same.length - 1) / 2) * 8) + .5, x0 = r.right - w.left, mx = x1 - 12 - i * 10, on = i === S.active ? 'on' : '';
+    const p = Math.abs(ty - y) < 9 ? `M${x0} ${y}H${mx}V${ty}H${x1}` : `M${x0} ${y}H${mx - 4}q4 0 4 ${ty > y ? 4 : -4}V${ty + (ty > y ? -4 : 4)}q0 ${ty > y ? 4 : -4} 4 ${ty > y ? 4 : -4}H${x1}`;
+    out[on ? 'push' : 'unshift'](`<path class="${on}" d="${p}"/><circle class="${on}" cx="${x1}" cy="${ty}" r="2.5"/>`);
+    if (on) { const m = $('.lay-b mark.on'), b = $('.lay-b').getBoundingClientRect(), mr = m.getBoundingClientRect(), my = Math.min(b.bottom - 8, Math.max(b.top + 8, mr.top + 12)) - w.top; out.push(`<path class="on" d="M${core.right - w.left} ${ty}h8q4 0 4 4V${my - 4}q0 4 4 4H${b.left - w.left}"/>`); }
+  });
+  s.innerHTML = out.join('');
+}
+async function ask(t, q = t.q) {
+  const run = ++S.run; Object.assign(S, { id: t.id, active: 0, steps: false, sheet: false }); bar();
+  $('#work').innerHTML = `<div id="left"><div id="ans"><div><h1 id="q">${esc(q)}</h1><div class="steps"><ul style="padding:0"></ul></div><div id="cl"></div></div></div><div id="comp">${composer}</div></div><div id="core"><canvas></canvas></div>`;
+  paintCore($('#core canvas'), $('#work').clientHeight, $('#core canvas').offsetWidth, { vertical: true, seed: 7 });
+  const ul = $('.steps ul');
+  for (const s of t.steps) { const [ic, x] = stepLine(s); $$('.spin', ul).forEach((e) => e.remove()); ul.insertAdjacentHTML('beforeend', `<li class="st in">${icon(ic)}<span class="t">${x}</span>${icon('loader-circle', 'spin')}</li>`); await wait(650); if (run !== S.run) return; }
+  S.active = -1; $('.steps').outerHTML = stepsHTML(t);
+  for (let i = 0; i < t.a.length; i++) { $('#cl').insertAdjacentHTML('beforeend', claimHTML(t.a[i][0], i, true)); await wait(420); if (run !== S.run) return; }
+  S.active = 0; draw();
+}
+function submit() { const ta = $('textarea'), q = ta.value.trim(); if (!q) return ta.focus(); const t = closest(q); if (t) ask(t, q); else toast('This mockup has five prepared questions. Pick one from Earlier.'); }
+function pop() {
+  if ($('#pop')) return $('#pop').remove(); let day = '';
+  $('.bar').insertAdjacentHTML('afterend', `<div style="position:relative;z-index:9"><div id="pop" style="top:4px">${THREADS.map((t) => `${t.day !== day ? `<h2>${day = t.day}</h2>` : ''}<button class="row" data-t="${t.id}" ${t.id === S.id ? 'aria-current="page"' : ''}><span class="t">${t.title}</span></button>`).join('')}</div></div>`);
+}
+const pick = (i) => { S.active = i; $$('.claim').forEach((c, j) => c.setAttribute('aria-pressed', j === i)); evidence(); if (innerWidth <= 1000) { S.sheet = true; $('#ev').dataset.open = ''; } };
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button'), d = b?.dataset || {};
+  if (!('pop' in d) && $('#pop')) $('#pop').parentElement.remove(); if (!b) return;
+  if ('pop' in d) { const p = $('#pop'); if (p) p.parentElement.remove(); else pop(); b.setAttribute('aria-expanded', !p); }
+  else if ('later' in d) toast(LATER);
+  else if ('new' in d) { S.run++; S.id = null; draw(); $('textarea').focus(); }
+  else if (d.t) { S.run++; Object.assign(S, { id: d.t, active: 0, steps: false, sheet: false }); draw(); }
+  else if (d.ask) ask(THREADS.find((t) => t.id === d.ask));
+  else if ('send' in d) submit();
+  else if ('c' in d) { if ($('#ev')) pick(+d.c); }
+  else if (d.d) pick(cites(T()).findIndex((p) => PASSAGES[p].doc === d.d));
+  else if ('shut' in d) { S.sheet = false; delete $('#ev').dataset.open; }
+  else if ('steps' in d) { S.steps = !S.steps; draw(true); }
+  else if (d.note) { S.note = d.note; S.pending--; draw(true); }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && e.target.matches('textarea')) { e.preventDefault(); submit(); } if (e.key === 'Escape') { $('#pop')?.parentElement.remove(); if (S.sheet) { S.sheet = false; delete $('#ev').dataset.open; } } });
+draw(); document.fonts.ready.then(() => T() && evidence()); addEventListener('resize', () => T() && $('#ev') ? evidence() : 0);
+</script></body></html>
